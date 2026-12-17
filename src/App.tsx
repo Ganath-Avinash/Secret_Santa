@@ -3,6 +3,7 @@ import CanvasStage from './canvas/CanvasStage';
 import Nav from './sections/hero/Nav';
 import Hero from './sections/hero/Hero';
 import Story from './sections/story';
+import { Fx } from './fx';
 
 export default function App() {
   return (
@@ -13,6 +14,7 @@ export default function App() {
         <CanvasStage />
         <Hero />
         <Story />
+        <Fx />
       </main>
       <footer className="section bg-ink text-snow">
         <div className="wrap label">Secret Santa, Sorted. Built for the AWS Winter Hacks.</div>
