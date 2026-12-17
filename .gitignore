@@ -3,3 +3,8 @@ dist
 *.log
 .DS_Store
 .vite
+tests/e2e-app/shots/
+tests/a11y-app/shots/
+tests/*/last-run.json
+tests/a11y-app/report.json
+cdk.out
