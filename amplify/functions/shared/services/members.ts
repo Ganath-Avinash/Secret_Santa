@@ -53,9 +53,17 @@ export async function leaveGroup(deps: Deps, req: Request) {
   const { meta, isOrganiser } = await requireMember(deps, groupId, req.userId);
   if (isOrganiser) throw conflict('The organiser cannot leave the group.');
   if (isDrawnState(meta.state) || !isPreDraw(meta.state)) throw conflict('The draw has run. Use "withdraw" instead so your match can be repaired.');
-  const wishes = await queryPrefix(deps, groupId, PREFIX.wishOf(req.userId), ['SK']);
+  await leaveBeforeDraw(deps, groupId, req.userId);
+  return { body: { ok: true } };
+}
+
+/** Removes a member and their wishlist, wishes and notices in one transaction that fails if the draw has just run. */
+export async function leaveBeforeDraw(deps: Deps, groupId: string, userId: string, extra: WriteOp[] = []): Promise<void> {
+  const wishes = await queryPrefix(deps, groupId, PREFIX.wishOf(userId), ['SK']);
   const ops: WriteOp[] = [
-    { type: 'delete', key: keyOf(groupPk(groupId), SK.member(req.userId)) },
+    { type: 'delete', key: keyOf(groupPk(groupId), SK.member(userId)) },
+    { type: 'delete', key: keyOf(groupPk(groupId), SK.pref(userId)) },
+    ...extra,
     ...wishes.map((w): WriteOp => ({ type: 'delete', key: { PK: w.PK, SK: w.SK } })),
     // If the draw starts at the same moment, this fails rather than leaving a dangling assignment.
     { type: 'check', key: keyOf(groupPk(groupId), SK.meta), cond: cond.oneOf('state', ['DRAFT', 'OPEN', 'WISHLISTS']) },
@@ -66,5 +74,4 @@ export async function leaveGroup(deps: Deps, req: Request) {
     if (e instanceof ConditionFailedError) throw conflict('The draw has just run. Use "withdraw" instead.');
     throw e;
   }
-  return { body: { ok: true } };
 }

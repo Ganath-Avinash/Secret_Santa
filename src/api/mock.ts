@@ -5,15 +5,18 @@
  * giver or another member's match. Demo passwords are stored in plain text here because this is a mock.
  */
 import type {
+  GiftIdeas, GroupMemberLite, PodJoinInput, PodSummary, Preferences,
   CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupState, GroupSummary, GiftView, MembershipInput,
   MessageItem, Notice, NoticeKind, Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem,
   WishlistSaveResult,
 } from '../domain/types';
-import { ApiError, LIMITS } from '../domain/types';
+import { ApiError, BUDGET_BANDS, LIMITS } from '../domain/types';
 import { repairAssignments, runDraw } from '../domain/draw';
 import type { Pair } from '../domain/draw';
 import type { CreateGroupInput, SantaApi, Session } from './contract';
 import { searchCatalog } from './mock/catalog';
+import { sampleIdeas } from './mock/ideas';
+import { POD_CAPACITY, POD_DRAW_DAYS, POD_MIN, POD_WISHLIST_DAYS, SYSTEM_ORGANISER_ID, createPodGroup, memberFromPod, notifyPodReady, podNote } from './mock/pods';
 import type { Db, GiftRec, GroupRec, MemberRec, UserRec } from './mock/db';
 import { DB_KEY, SESSION_KEY, loadDb, newId, newInviteCode, readKey, saveDb, writeKey } from './mock/db';
 
@@ -68,6 +71,11 @@ const isDrawn = (s: GroupState): boolean => s === 'DRAWN' || s === 'SHOPPING' ||
 const giverOf = (r: GroupRec, uid: UserId): UserId | undefined => Object.keys(r.gives).find((g) => r.gives[g] === uid);
 const validWishlist = (items: WishItem[] | undefined): boolean => !!items && items.length >= LIMITS.wishlistMin && items.length <= LIMITS.wishlistMax;
 const toPairs = (gives: Record<UserId, UserId>): Pair[] => Object.entries(gives).map(([giver, receiver]) => ({ giver, receiver }));
+
+/** Off-limits pairs the organiser set plus pairs members blocked privately. */
+const allOff = (r: GroupRec): Array<[UserId, UserId]> => [...r.offLimits, ...(r.blocks ?? [])];
+const DAY_MS = 86_400_000;
+const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 function notify(db: Db, userId: UserId, groupId: GroupId, kind: NoticeKind, body: string): void {
   db.notices.push({ id: newId('n'), userId, groupId, kind, createdAt: new Date().toISOString(), read: false, text: body });
@@ -203,7 +211,7 @@ function dropParticipant(db: Db, r: GroupRec, userId: UserId): void {
     pairs: toPairs(r.gives),
     dropout: userId,
     members: before.map((p) => ({ id: p.userId, name: p.displayName })),
-    offLimits: r.offLimits,
+    offLimits: allOff(r),
     allowReciprocal: r.group.allowReciprocal,
   });
   if (!out.ok) {
@@ -212,7 +220,7 @@ function dropParticipant(db: Db, r: GroupRec, userId: UserId): void {
       : 'No valid assignment exists after this change. Loosen the rules or cancel the round.');
   }
   const remaining = before.filter((p) => p.userId !== userId).map((p) => p.userId);
-  if (!pairsValid(out.pairs, remaining, r.offLimits, r.group.allowReciprocal)) throw new ApiError('CONFLICT', 'The repair could not produce a valid assignment.');
+  if (!pairsValid(out.pairs, remaining, allOff(r), r.group.allowReciprocal)) throw new ApiError('CONFLICT', 'The repair could not produce a valid assignment.');
 
   flip();
   const next: Record<UserId, UserId> = {};
@@ -234,6 +242,116 @@ function giftView(g: GiftRec | undefined): GiftView {
   return out;
 }
 
+/** Runs the draw for a group whose preconditions (size, wishlists) were already checked. */
+function executeDraw(db: Db, r: GroupRec): DrawResult {
+  const parts = participants(r);
+  const ids = parts.map((p) => p.userId);
+  const offLimits = allOff(r).filter(([a, b]) => ids.includes(a) && ids.includes(b));
+  const input: Parameters<typeof runDraw>[0] = {
+    members: parts.map((p) => ({ id: p.userId, name: p.displayName })), offLimits, allowReciprocal: r.group.allowReciprocal,
+  };
+  if (r.group.matchMode === 'choose' && r.preferences) {
+    const prefs: Record<UserId, UserId[]> = {};
+    for (const [g, list] of Object.entries(r.preferences)) if (ids.includes(g)) prefs[g] = list.filter((x) => ids.includes(x));
+    input.preferences = prefs;
+  }
+  if (r.previousPairs?.length) input.previousPairs = r.previousPairs;
+  const out = runDraw(input);
+  if (!out.ok) return { ok: false, reason: out.reason, suggestions: out.suggestions };
+  if (!pairsValid(out.pairs, ids, offLimits, r.group.allowReciprocal)) throw new ApiError('CONFLICT', 'The draw produced an invalid result. Try again.');
+  r.gives = {};
+  for (const p of out.pairs) r.gives[p.giver] = p.receiver;
+  r.gifts = {};
+  r.group.state = 'DRAWN';
+  r.group.version += 1;
+  for (const uid of ids) notify(db, uid, r.group.id, 'DRAW_READY', 'The draw is done. Open the reveal to see who you are giving to.');
+  return { ok: true };
+}
+
+const withinDays = (iso: string, now: Date, days: number): boolean => {
+  const diff = Date.parse(iso) - now.getTime();
+  return diff <= days * DAY_MS && diff > -DAY_MS;
+};
+
+/**
+ * Lazy background work, run on getGroup and listGroups (the mock has no scheduler):
+ * pod groups have no organiser, so their draw runs here when it is due (FR-10.3, FR-10.6);
+ * reminder notices are created when a deadline is within 2 days; addresses past their deletion date are wiped.
+ * Returns true when anything changed.
+ */
+function runTick(db: Db, now: Date): boolean {
+  let changed = purgeDb(db, now) > 0;
+  for (const r of Object.values(db.groups)) {
+    const g = r.group;
+    if (g.state === 'CLOSED') continue;
+    if (g.organiserId === SYSTEM_ORGANISER_ID && !isDrawn(g.state) && Date.parse(g.drawDate) <= now.getTime()) {
+      for (const m of participants(r)) {
+        if (!validWishlist(r.wishlists[m.userId])) {
+          m.status = 'out';
+          changed = true;
+        }
+      }
+      if (participants(r).length >= POD_MIN && executeDraw(db, r).ok) changed = true;
+    }
+    const sent = (r.reminded ??= []);
+    const once = (key: string): boolean => {
+      if (sent.includes(key)) return false;
+      sent.push(key);
+      changed = true;
+      return true;
+    };
+    if (!isDrawn(g.state) && withinDays(g.wishlistDeadline, now, 2)) {
+      for (const m of participants(r)) {
+        if (db.users[m.userId] && !validWishlist(r.wishlists[m.userId]) && once(`wl:${m.userId}:${g.wishlistDeadline}`)) {
+          notify(db, m.userId, g.id, 'REMINDER', `Wishlists for "${g.name}" are due on ${g.wishlistDeadline}. Add yours so your Secret Santa has ideas.`);
+        }
+      }
+    }
+    if (!isDrawn(g.state) && withinDays(g.drawDate, now, 2)) {
+      for (const m of Object.values(r.members)) {
+        if (m.status === 'active' && db.users[m.userId] && once(`draw:${m.userId}:${g.drawDate}`)) {
+          notify(db, m.userId, g.id, 'REMINDER', `The draw for "${g.name}" is on ${g.drawDate}.`);
+        }
+      }
+    }
+    if (!r.reminded.length) delete r.reminded;
+  }
+  return changed;
+}
+
+function readTicked<T>(fn: (db: Db) => T): T {
+  const db = loadDb();
+  if (runTick(db, new Date())) saveDb(db);
+  return fn(db);
+}
+
+/** Wipes addresses of closed groups whose deletion date has passed. Returns how many groups were purged. */
+function purgeDb(db: Db, now: Date): number {
+  let n = 0;
+  for (const r of Object.values(db.groups)) {
+    if (!r.deleteAddressesAt || Date.parse(r.deleteAddressesAt) > now.getTime()) continue;
+    for (const m of Object.values(r.members)) m.address = '';
+    r.addressesPurgedAt = now.toISOString();
+    delete r.deleteAddressesAt;
+    n++;
+  }
+  return n;
+}
+
+/** Deletes addresses 30 days after a group was closed (FR-2.10). Returns how many groups were purged. */
+export function purgeExpired(now: Date = new Date()): number {
+  const db = loadDb();
+  const n = purgeDb(db, now);
+  if (n) saveDb(db);
+  return n;
+}
+
+/** Runs due pod draws, reminders and address purges now. getGroup and listGroups call it for you. */
+export function tick(now: Date = new Date()): void {
+  const db = loadDb();
+  if (runTick(db, now)) saveDb(db);
+}
+
 function detail(r: GroupRec, uid: UserId): GroupDetail {
   const m = r.members[uid];
   return {
@@ -244,6 +362,19 @@ function detail(r: GroupRec, uid: UserId): GroupDetail {
     myWishlistDone: validWishlist(r.wishlists[uid]),
     myAddressDone: !!m.address,
   };
+}
+
+/** Removes a person's pre-draw traces from a group: wishlist, off-limits, blocks and everyone's preferences naming them. */
+function scrubUser(db: Db, r: GroupRec, uid: UserId): void {
+  if (isDrawn(r.group.state)) return;
+  delete r.wishlists[uid];
+  r.offLimits = r.offLimits.filter(([a, b]) => a !== uid && b !== uid);
+  if (r.blocks) r.blocks = r.blocks.filter(([a, b]) => a !== uid && b !== uid);
+  if (r.preferences) {
+    delete r.preferences[uid];
+    for (const k of Object.keys(r.preferences)) r.preferences[k] = r.preferences[k]!.filter((x) => x !== uid);
+  }
+  if (r.group.podId) for (const pod of db.pods) if (pod.id === r.group.podId) pod.members = pod.members.filter((x) => x.userId !== uid);
 }
 
 /* ---------- the API ---------- */
@@ -347,7 +478,7 @@ export function createMockApi(): SantaApi {
         const group: Group = {
           id, name, budgetMin: input.budgetMin, budgetMax: input.budgetMax, currency: input.currency, wishlistDeadline: wd, drawDate: dd,
           state: 'DRAFT', organiserId: u.id, allowReciprocal: !!input.allowReciprocal, occasion: input.occasion?.trim() || 'Secret Santa',
-          inviteCode: code, version: 1,
+          inviteCode: code, version: 1, matchMode: input.matchMode === 'choose' ? 'choose' : 'random',
         };
         const rec: GroupRec = { group, members: {}, wishlists: {}, offLimits: [], gives: {}, gifts: {}, threads: [], messages: [], invitedEmails: [] };
         rec.members[u.id] = {
@@ -361,7 +492,7 @@ export function createMockApi(): SantaApi {
       });
     },
     async listGroups() {
-      return read((db): GroupSummary[] => {
+      return readTicked((db): GroupSummary[] => {
         const u = authed(db);
         return Object.values(db.groups)
           .filter((r) => r.members[u.id])
@@ -373,7 +504,7 @@ export function createMockApi(): SantaApi {
       });
     },
     async getGroup(id) {
-      return read((db) => {
+      return readTicked((db) => {
         const { u, r } = memberCtx(db, id);
         return detail(r, u.id);
       });
@@ -488,6 +619,7 @@ export function createMockApi(): SantaApi {
         delete r.members[u.id];
         delete r.wishlists[u.id];
         r.offLimits = r.offLimits.filter(([a, b]) => a !== u.id && b !== u.id);
+        scrubUser(db, r, u.id);
       });
     },
     async setOffLimits(id, pairs) {
@@ -524,7 +656,10 @@ export function createMockApi(): SantaApi {
             wishlistCount: r.wishlists[m.userId]?.length ?? 0,
             ...(drawn && isParticipant(m) ? { giftStatus: r.gifts[m.userId]?.status ?? ('not_started' as const) } : {}),
           }));
-        return { group: clone(r.group), members, drawn, offLimits: clone(r.offLimits) };
+        const reportedThreads = r.threads
+          .map((t) => ({ threadId: t.id, reports: r.messages.filter((x) => x.threadId === t.id && x.reported).length, muted: !!t.muted }))
+          .filter((t) => t.reports > 0);
+        return { group: clone(r.group), members, drawn, offLimits: clone(r.offLimits), reportedThreads };
       });
     },
 
@@ -572,18 +707,7 @@ export function createMockApi(): SantaApi {
             suggestions: ['Send a reminder, or mark them as out.'],
           };
         }
-        const ids = parts.map((p) => p.userId);
-        const offLimits = r.offLimits.filter(([a, b]) => ids.includes(a) && ids.includes(b));
-        const out = runDraw({ members: parts.map((p) => ({ id: p.userId, name: p.displayName })), offLimits, allowReciprocal: r.group.allowReciprocal });
-        if (!out.ok) return { ok: false, reason: out.reason, suggestions: out.suggestions };
-        if (!pairsValid(out.pairs, ids, offLimits, r.group.allowReciprocal)) throw new ApiError('CONFLICT', 'The draw produced an invalid result. Try again.');
-        r.gives = {};
-        for (const p of out.pairs) r.gives[p.giver] = p.receiver;
-        r.gifts = {};
-        r.group.state = 'DRAWN';
-        r.group.version += 1;
-        for (const uid of ids) notify(db, uid, id, 'DRAW_READY', 'The draw is done. Open the reveal to see who you are giving to.');
-        return { ok: true };
+        return executeDraw(db, r);
       });
     },
     async getReveal(id): Promise<Reveal | null> {
@@ -645,7 +769,7 @@ export function createMockApi(): SantaApi {
     async listMessages(id): Promise<MessageItem[]> {
       return read((db) => {
         const { u, r } = activeCtx(db, id);
-        const mine = new Map(r.threads.filter((t) => t.giver === u.id || t.receiver === u.id).map((t) => [t.id, t] as const));
+        const mine = new Map(r.threads.filter((t) => !t.muted && (t.giver === u.id || t.receiver === u.id)).map((t) => [t.id, t] as const));
         return r.messages
           .filter((x) => mine.has(x.threadId))
           .map((x): MessageItem => ({
@@ -672,6 +796,7 @@ export function createMockApi(): SantaApi {
           giver = giverOf(r, u.id);
           if (!giver) throw new ApiError('FORBIDDEN', 'You are not receiving a gift in this group.');
         } else throw bad('Unknown sender role.');
+        if (r.threads.some((t) => t.muted && t.giver === giver && t.receiver === receiver)) throw new ApiError('CONFLICT', 'This conversation has been closed.');
         let thread = r.threads.find((t) => !t.closed && t.giver === giver && t.receiver === receiver);
         if (!thread) {
           if (as === 'receiver') throw new ApiError('CONFLICT', 'You can reply once your Secret Santa has written to you.');
@@ -689,7 +814,7 @@ export function createMockApi(): SantaApi {
         const { u, r } = activeCtx(db, id);
         const msg = r.messages.find((x) => x.id === messageId);
         const t = msg && r.threads.find((x) => x.id === msg.threadId);
-        if (!msg || !t || (t.giver !== u.id && t.receiver !== u.id)) throw new ApiError('NOT_FOUND', 'Message not found.');
+        if (!msg || !t || t.muted || (t.giver !== u.id && t.receiver !== u.id)) throw new ApiError('NOT_FOUND', 'Message not found.');
         if (msg.sender === u.id) throw bad('You cannot report your own message.');
         msg.reported = true;
       });
@@ -804,6 +929,233 @@ export function createMockApi(): SantaApi {
         gift.status = 'delivered';
         const all = participants(r).every((p) => r.gifts[p.userId]?.status === 'delivered');
         if (all && r.group.state !== 'CLOSED') r.group.state = 'DELIVERED';
+      });
+    },
+
+    /* ----- release 3 ----- */
+    async listMembers(id): Promise<GroupMemberLite[]> {
+      return read((db) => {
+        const { r } = activeCtx(db, id);
+        return participants(r).map((m) => ({ userId: m.userId, displayName: m.displayName }));
+      });
+    },
+    async getPreferences(id): Promise<Preferences> {
+      return read((db) => {
+        const { u, r } = activeCtx(db, id);
+        const live = new Set(participants(r).map((p) => p.userId));
+        return { wantToGive: (r.preferences?.[u.id] ?? []).filter((x) => live.has(x)) };
+      });
+    },
+    async savePreferences(id, prefs) {
+      write((db) => {
+        const { u, r, m } = activeCtx(db, id);
+        notClosed(r);
+        if (r.group.matchMode !== 'choose') throw bad('This group draws at random, so there are no preferences to save.');
+        if (isDrawn(r.group.state)) throw new ApiError('CONFLICT', 'The draw has already run.');
+        if (!isParticipant(m)) throw bad('You are not giving a gift in this group.');
+        const list = prefs?.wantToGive;
+        if (!Array.isArray(list) || list.some((x) => typeof x !== 'string')) throw bad('Choose up to three people.');
+        if (list.length > 3) throw bad('Choose up to three people.');
+        if (new Set(list).size !== list.length) throw bad('Each person can be chosen once.');
+        const live = new Set(participants(r).map((p) => p.userId));
+        for (const x of list) if (x === u.id || !live.has(x)) throw bad('You can only choose other active members of this group.');
+        (r.preferences ??= {})[u.id] = [...list];
+      });
+    },
+    async closeGroup(id) {
+      write((db) => {
+        const { r } = organiserCtx(db, id);
+        if (r.group.state === 'CLOSED') return;
+        requireDrawn(r);
+        const now = new Date();
+        r.group.state = 'CLOSED';
+        r.group.version += 1;
+        r.closedAt = now.toISOString();
+        r.deleteAddressesAt = new Date(now.getTime() + 30 * DAY_MS).toISOString();
+      });
+    },
+    async startNextRound(id) {
+      return write((db) => {
+        const { u, r } = organiserCtx(db, id);
+        requireDrawn(r);
+        const now = Date.now();
+        const nid = newId('g');
+        let code = newInviteCode();
+        while (Object.values(db.groups).some((x) => x.group.inviteCode === code)) code = newInviteCode();
+        const old = r.group;
+        const group: Group = {
+          id: nid, name: text(`${old.name} (next round)`.slice(0, 80), 'Group name', 1, 80), budgetMin: old.budgetMin, budgetMax: old.budgetMax,
+          currency: old.currency, wishlistDeadline: isoDay(now + POD_WISHLIST_DAYS * DAY_MS), drawDate: isoDay(now + POD_DRAW_DAYS * DAY_MS),
+          state: 'OPEN', organiserId: u.id, allowReciprocal: old.allowReciprocal, occasion: old.occasion, inviteCode: code, version: 1,
+          matchMode: old.matchMode ?? 'random', previousGroupId: old.id,
+        };
+        const rec: GroupRec = {
+          group, members: {}, wishlists: {}, offLimits: [], gives: {}, gifts: {}, threads: [], messages: [], invitedEmails: [...r.invitedEmails],
+          previousPairs: toPairs(r.gives),
+        };
+        const at = new Date(now).toISOString();
+        for (const m of Object.values(r.members)) {
+          if (m.status !== 'active' || !db.users[m.userId]) continue;
+          const mine = m.userId === u.id;
+          rec.members[m.userId] = {
+            userId: m.userId, displayName: m.displayName, address: mine ? m.address : '', status: mine ? 'active' : 'invited', participates: m.participates, joinedAt: at,
+            ...(mine && m.phone ? { phone: m.phone } : {}),
+          };
+          if (!mine) notify(db, m.userId, nid, 'INVITED', `You have been invited to join "${group.name}".`);
+        }
+        const kept = (pairs: Array<[UserId, UserId]>): Array<[UserId, UserId]> => pairs.filter(([a, b]) => rec.members[a] && rec.members[b]);
+        rec.offLimits = kept(r.offLimits);
+        if (r.blocks?.length) rec.blocks = kept(r.blocks);
+        db.groups[nid] = rec;
+        return { groupId: nid };
+      });
+    },
+    async muteThread(id, threadId) {
+      write((db) => {
+        const { r } = organiserCtx(db, id);
+        const t = r.threads.find((x) => x.id === threadId);
+        if (!t) throw new ApiError('NOT_FOUND', 'Thread not found.');
+        t.muted = true;
+      });
+    },
+    async deleteAccount() {
+      write((db) => {
+        const u = authed(db);
+        for (const r of Object.values(db.groups)) {
+          if (r.group.organiserId === u.id) {
+            delete db.groups[r.group.id];
+            db.notices = db.notices.filter((n) => n.groupId !== r.group.id);
+            for (const pod of db.pods) if (pod.groupId === r.group.id) delete pod.groupId;
+            continue;
+          }
+          const m = r.members[u.id];
+          if (!m) continue;
+          if (isDrawn(r.group.state) && isParticipant(m) && Object.keys(r.gives).length) {
+            try {
+              dropParticipant(db, r, u.id);
+            } catch {
+              // No valid repair: mark them out and leave the people who gave to or received from them without a match.
+              const giver = giverOf(r, u.id);
+              if (giver) {
+                delete r.gives[giver];
+                notify(db, giver, r.group.id, 'ASSIGNMENT_UPDATED', 'Your assignment was updated.');
+              }
+              delete r.gives[u.id];
+              delete r.gifts[u.id];
+              for (const t of r.threads) if (t.giver === u.id || t.receiver === u.id) t.closed = true;
+              m.status = 'out';
+              r.group.version += 1;
+            }
+          } else if (!isDrawn(r.group.state)) {
+            delete r.members[u.id];
+          } else {
+            m.status = 'out';
+          }
+          scrubUser(db, r, u.id);
+        }
+        for (const pod of db.pods) pod.members = pod.members.filter((x) => x.userId !== u.id);
+        db.reports = db.reports.filter((x) => x.reporter !== u.id && x.reported !== u.id);
+        db.notices = db.notices.filter((n) => n.userId !== u.id);
+        delete db.users[u.id];
+        writeKey(SESSION_KEY, null);
+      });
+    },
+
+    /* ----- pods ----- */
+    async listPods(filter) {
+      return read((db): PodSummary[] => {
+        const u = sessionUser(db);
+        if (filter?.band !== undefined && !BUDGET_BANDS.some((b) => b.id === filter.band)) throw bad('Unknown budget band.');
+        return db.pods
+          .filter((p) => (!filter?.band || p.band === filter.band) && !(p.groupId && db.groups[p.groupId] && isDrawn(db.groups[p.groupId]!.group.state)))
+          .map((p): PodSummary => ({
+            id: p.id, occasion: p.occasion, band: p.band, currency: p.currency, memberCount: p.members.length, capacity: POD_CAPACITY,
+            minToStart: POD_MIN, note: podNote, joined: !!u && p.members.some((x) => x.userId === u.id),
+          }));
+      });
+    },
+    async joinPod(podId, input: PodJoinInput) {
+      return write((db) => {
+        const u = authed(db);
+        const pod = db.pods.find((p) => p.id === podId);
+        if (!pod) throw new ApiError('NOT_FOUND', 'That pod does not exist.');
+        const displayName = text(input?.displayName, 'Display name', 1, 60);
+        const address = text(input?.address, 'Address', 1, 300);
+        const now = new Date();
+        const existing = pod.members.find((x) => x.userId === u.id);
+        const rec = pod.groupId ? db.groups[pod.groupId] : undefined;
+        if (rec && isDrawn(rec.group.state)) throw new ApiError('CONFLICT', 'This pod has already drawn.');
+        if (existing) {
+          existing.displayName = displayName;
+          existing.address = address;
+          const m = rec?.members[u.id];
+          if (m) {
+            m.displayName = displayName;
+            m.address = address;
+          }
+          return { podId, ...(pod.groupId ? { groupId: pod.groupId } : {}) };
+        }
+        if (pod.members.length >= POD_CAPACITY) throw new ApiError('CONFLICT', 'This pod is full.');
+        const pm = { userId: u.id, displayName, address };
+        pod.members.push(pm);
+        if (rec) {
+          rec.members[u.id] = memberFromPod(pm, now);
+          if (u.phone) rec.members[u.id].phone = u.phone;
+          notifyPodReady(db, u.id, rec.group, now);
+        } else if (pod.members.length >= POD_MIN) {
+          createPodGroup(db, pod, now);
+        }
+        return { podId, ...(pod.groupId ? { groupId: pod.groupId } : {}) };
+      });
+    },
+    async leavePod(podId) {
+      write((db) => {
+        const u = authed(db);
+        const pod = db.pods.find((p) => p.id === podId);
+        if (!pod) throw new ApiError('NOT_FOUND', 'That pod does not exist.');
+        if (!pod.members.some((x) => x.userId === u.id)) return;
+        const rec = pod.groupId ? db.groups[pod.groupId] : undefined;
+        if (rec && isDrawn(rec.group.state)) throw new ApiError('CONFLICT', 'The draw has run. Use "withdraw" instead.');
+        pod.members = pod.members.filter((x) => x.userId !== u.id);
+        if (rec) {
+          delete rec.members[u.id];
+          scrubUser(db, rec, u.id);
+        }
+      });
+    },
+    async reportMember(id, userId, reason) {
+      write((db) => {
+        const { u, r } = activeCtx(db, id);
+        const why = text(reason, 'Reason', 1, 500);
+        const target = r.members[userId];
+        if (!target || userId === u.id) throw new ApiError('NOT_FOUND', 'That person is not in this group.');
+        limit(`report:${u.id}`, 10, 60_000);
+        // Stored for the moderators only. The reported person is not told, and no notice is created.
+        db.reports.push({ id: newId('rp'), groupId: id, reporter: u.id, reported: userId, reason: why, createdAt: new Date().toISOString() });
+      });
+    },
+    async blockMember(id, userId) {
+      write((db) => {
+        const { u, r } = activeCtx(db, id);
+        notClosed(r);
+        if (isDrawn(r.group.state)) throw new ApiError('CONFLICT', 'The draw has already run.');
+        if (!r.members[userId] || userId === u.id) throw new ApiError('NOT_FOUND', 'That person is not in this group.');
+        const key = [u.id, userId].sort().join('|');
+        const blocks = (r.blocks ??= []);
+        if (!blocks.some(([a, b]) => [a, b].sort().join('|') === key)) blocks.push([u.id, userId]);
+      });
+    },
+
+    /* ----- gift ideas ----- */
+    async getGiftIdeas(id): Promise<GiftIdeas> {
+      return read((db) => {
+        const { u, r } = activeCtx(db, id);
+        const enabled = (import.meta.env as Record<string, string | undefined>).VITE_FEATURE_IDEAS === 'true';
+        if (!enabled) return { enabled: false, ideas: [], source: 'sample' };
+        requireDrawn(r);
+        const rid = r.gives[u.id];
+        if (!rid) throw new ApiError('FORBIDDEN', 'You are not giving a gift in this group.');
+        return { enabled: true, ideas: sampleIdeas(r.wishlists[rid] ?? [], r.group.budgetMin, r.group.budgetMax, r.group.currency), source: 'sample' };
       });
     },
   };

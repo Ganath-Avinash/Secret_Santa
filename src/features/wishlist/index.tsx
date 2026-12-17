@@ -158,9 +158,9 @@ export default function Wishlist() {
               return (
                 <li key={it.id}>
                   <Card className="space-y-4">
-                    <div className="flex items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                       <h3 className="text-[17px] font-semibold">Item {i + 1}</h3>
-                      <div className="flex gap-1">
+                      <div className="flex flex-wrap gap-1">
                         <Button type="button" variant="ghost" aria-label={`Move item ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}>Up</Button>
                         <Button type="button" variant="ghost" aria-label={`Move item ${i + 1} down`} disabled={i === items.length - 1} onClick={() => move(i, 1)}>Down</Button>
                         <Button type="button" variant="ghost" aria-label={`Remove item ${i + 1}`} onClick={() => remove(it.id)}>Remove</Button>

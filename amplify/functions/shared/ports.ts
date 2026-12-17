@@ -85,6 +85,10 @@ export interface Deps {
   random(): number;
   /** Public base URL of the web app, for invite links. */
   appBaseUrl?: string;
+  scheduler: Scheduler;
+  mail: MailQueue;
+  /** Present only when IDEAS_ENABLED=true and BEDROCK_MODEL_ID is set (FR-11.3). */
+  ideas?: IdeasClient;
   log(level: 'info' | 'warn' | 'error', event: string, fields?: Record<string, unknown>): void;
 }
 
@@ -101,4 +105,54 @@ export interface Request {
 export interface Reply {
   status?: number;
   body: unknown;
+}
+
+/* ---------- Release 3 ports ---------- */
+
+/** One-time schedules (EventBridge Scheduler). Names are stable per group, so a second call replaces the first. */
+export interface Scheduler {
+  upsert(name: string, at: Date, payload: Record<string, unknown>): Promise<void>;
+  remove(name: string): Promise<void>;
+}
+
+export type MailTemplate = 'invite' | 'draw_ready' | 'assignment_updated' | 'reminder';
+export type ReminderKind = 'wishlist' | 'draw_day' | 'exchange';
+
+/** What to send. Never holds a member name or giver information (FR-8.3): recipients are ids or invitee addresses only. */
+export interface MailRequest {
+  template: MailTemplate;
+  groupId: string;
+  userIds?: string[];
+  emails?: string[];
+  /** Invite link, for the invite template. */
+  link?: string;
+  reminder?: ReminderKind;
+}
+
+export interface MailQueue {
+  enqueue(req: MailRequest): Promise<void>;
+}
+
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+export interface EmailSender {
+  /** 'skipped' when sending is off or the recipient is not allowed yet (SES sandbox). Never throws for those. */
+  send(m: EmailMessage): Promise<'sent' | 'skipped'>;
+}
+
+export interface IdeasInput {
+  /** Wishlist item titles of the receiver. No names, no links, no notes. */
+  titles: string[];
+  budgetMin: number;
+  budgetMax: number;
+  currency: string;
+}
+
+export interface IdeasClient {
+  suggest(input: IdeasInput): Promise<string[]>;
 }

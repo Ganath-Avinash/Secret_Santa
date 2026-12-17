@@ -1,6 +1,6 @@
 const REDACT = new Set([
   'receiver', 'receiverid', 'giver', 'giverid', 'address', 'phone', 'body', 'message', 'text',
-  'proofdataurl', 'email', 'displayname', 'name', 'assignments', 'pairs', 'authorization',
+  'proofdataurl', 'email', 'emails', 'to', 'reason', 'titles', 'ideas', 'wanttogive', 'displayname', 'name', 'assignments', 'pairs', 'authorization',
 ]);
 
 /** Replaces the value of any sensitive key, at any depth (NFR-1). */

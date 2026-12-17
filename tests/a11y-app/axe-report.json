@@ -1,0 +1,293 @@
+{
+ "axe": {
+  "d anon /": [],
+  "d anon /about": [],
+  "d anon /sign-in": [],
+  "d anon /sign-up": [],
+  "d anon /verify": [],
+  "d anon /reset": [],
+  "d anon /join/NORTHPOLE1": [],
+  "d organiser /groups": [],
+  "d organiser /groups/new": [],
+  "d organiser /groups/g_demo_family": [],
+  "d organiser /groups/g_demo_family/wishlist": [],
+  "d organiser /groups/g_demo_family/reveal": [],
+  "d organiser /groups/g_demo_family/messages": [],
+  "d organiser /groups/g_demo_family/gift": [],
+  "d organiser /groups/g_demo_family/ideas": [],
+  "d organiser /groups/g_demo_office": [],
+  "d organiser /pods": [],
+  "d organiser /account": [],
+  "d member /groups/g_demo_family": [],
+  "d member /groups/g_demo_office": [],
+  "d member /groups/g_demo_family/wishlist": [],
+  "d member /groups/g_demo_family/reveal": [],
+  "d member /groups/g_demo_family/gift": [],
+  "m anon /": [],
+  "m anon /about": [],
+  "m anon /sign-in": [],
+  "m anon /sign-up": [],
+  "m anon /verify": [],
+  "m anon /reset": [],
+  "m anon /join/NORTHPOLE1": [],
+  "m organiser /groups": [],
+  "m organiser /groups/new": [],
+  "m organiser /groups/g_demo_family": [],
+  "m organiser /groups/g_demo_family/wishlist": [],
+  "m organiser /groups/g_demo_family/reveal": [],
+  "m organiser /groups/g_demo_family/messages": [],
+  "m organiser /groups/g_demo_family/gift": [],
+  "m organiser /groups/g_demo_family/ideas": [],
+  "m organiser /groups/g_demo_office": [],
+  "m organiser /pods": [],
+  "m organiser /account": [],
+  "m member /groups/g_demo_family": [],
+  "m member /groups/g_demo_office": [],
+  "m member /groups/g_demo_family/wishlist": [],
+  "m member /groups/g_demo_family/reveal": [],
+  "m member /groups/g_demo_family/gift": []
+ },
+ "keyboard": [
+  {
+   "step": "sign-in by keyboard",
+   "reachedEmail": true,
+   "reachedPassword": true,
+   "url": "http://localhost:5197/groups",
+   "pass": true
+  },
+  {
+   "step": "group-new step 1 by keyboard",
+   "seq": "input:Group name > input:Lowest gift amount > input:Highest gift amount > input:Currency > input:Wishlists due by > input:Wishlists due by > input:Draw date > input:Draw date > input:RandomEveryone is matched by c > input:Allow two people to draw each  > input:I am taking part tooYou will d > button:Continue",
+   "noVisibleFocus": [],
+   "advanced": true
+  },
+  {
+   "step": "group-new step 2 by keyboard",
+   "seq": "textarea:Email addresses > button:Show invite code and link > button:Copy code > button:Copy link > button:Continue",
+   "noVisibleFocus": [],
+   "advanced": true
+  }
+ ],
+ "zoom": {
+  "200% of 1280": {
+   "/": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/about": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/sign-in": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/sign-up": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/verify": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/reset": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/join/NORTHPOLE1": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/groups": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/groups/new": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/groups/g_demo_family": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/groups/g_demo_family/wishlist": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/groups/g_demo_family/reveal": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/groups/g_demo_family/messages": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/groups/g_demo_family/gift": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/groups/g_demo_family/ideas": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/groups/g_demo_office": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/pods": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   },
+   "/account": {
+    "overflowX": false,
+    "scrollWidth": 640,
+    "clientWidth": 640,
+    "wide": []
+   }
+  },
+  "400% of 1280 (320 css px)": {
+   "/": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/about": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/sign-in": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/sign-up": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/verify": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/reset": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/join/NORTHPOLE1": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/groups": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/groups/new": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/groups/g_demo_family": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/groups/g_demo_family/wishlist": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/groups/g_demo_family/reveal": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/groups/g_demo_family/messages": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/groups/g_demo_family/gift": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/groups/g_demo_family/ideas": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/groups/g_demo_office": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/pods": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   },
+   "/account": {
+    "overflowX": false,
+    "scrollWidth": 320,
+    "clientWidth": 320,
+    "wide": []
+   }
+  }
+ }
+}

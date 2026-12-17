@@ -7,8 +7,8 @@ import { DRAWN_STATES, PRE_DRAW_STATES } from '../limits';
 import { asItem, isParticipant, type GetsFromItem, type GivesItem, type MemberItem, type MetaItem } from '../model';
 import { cond, type Deps, type Item, type Request, type WriteOp } from '../ports';
 import * as v from '../validate';
-import { blockedPairs, bothWays } from './draw';
-import { decryptFor, encryptFor, mapLimit, noticeItem, NOTICE_TEXT, queryPrefix, requireMember, requireOrganiser } from './common';
+import { bothWays } from './draw';
+import { bestEffort, decryptFor, encryptFor, loadOffLimits, mapLimit, noticeItem, NOTICE_TEXT, queryPrefix, requireMember, requireOrganiser } from './common';
 
 const MAX_ATTEMPTS = 3;
 
@@ -60,23 +60,27 @@ async function removeBeforeDraw(deps: Deps, groupId: string, userId: string) {
  */
 export async function repairAfterDropout(deps: Deps, groupId: string, dropoutId: string): Promise<void> {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-    const done = await tryRepair(deps, groupId, dropoutId);
-    if (done) return;
+    const changed = await tryRepair(deps, groupId, dropoutId);
+    if (changed) {
+      // FR-7.1: "assignment updated" email to the givers whose receiver changed. No names, no reason.
+      if (changed.length > 0) await bestEffort(deps, 'mail.enqueue_failed', () => deps.mail.enqueue({ template: 'assignment_updated', groupId, userIds: changed }));
+      return;
+    }
     deps.log('warn', 'repair.retry', { groupId, attempt });
   }
   throw conflict('Another change to the group was in progress. Try again.');
 }
 
-async function tryRepair(deps: Deps, groupId: string, dropoutId: string): Promise<boolean> {
+async function tryRepair(deps: Deps, groupId: string, dropoutId: string): Promise<string[] | null> {
   const metaItem = await deps.store.get(keyOf(groupPk(groupId), SK.meta));
   if (!metaItem) throw forbidden();
   const meta = asItem<MetaItem>(metaItem);
   if (!(DRAWN_STATES as readonly string[]).includes(meta.state) || meta.state === 'DELIVERED') {
     throw conflict('Matches can only be repaired while the group is drawn or shopping.');
   }
-  const [memberItems, blockItems, givesItems] = await Promise.all([
+  const [memberItems, offLimits, givesItems] = await Promise.all([
     queryPrefix(deps, groupId, PREFIX.member),
-    queryPrefix(deps, groupId, PREFIX.block, ['a', 'b']),
+    loadOffLimits(deps, groupId),
     queryPrefix(deps, groupId, 'GIVES#'),
   ]);
   const members = memberItems.map((m) => m as MemberItem);
@@ -95,7 +99,6 @@ async function tryRepair(deps: Deps, groupId: string, dropoutId: string): Promis
   if (survivors.length < LIMITS.minGroupSize) {
     throw conflict(`Fewer than ${LIMITS.minGroupSize} people would remain, so matches cannot be repaired. Cancel this round instead.`);
   }
-  const offLimits = blockedPairs(blockItems);
   const outcome = repairAssignments({
     pairs,
     dropout: dropoutId,
@@ -184,7 +187,7 @@ async function tryRepair(deps: Deps, groupId: string, dropoutId: string): Promis
   try {
     await deps.store.transact(ops);
   } catch (e) {
-    if (e instanceof ConditionFailedError) return false;
+    if (e instanceof ConditionFailedError) return null;
     throw e;
   }
 
@@ -201,5 +204,5 @@ async function tryRepair(deps: Deps, groupId: string, dropoutId: string): Promis
     }
   }
   deps.log('info', 'repair.done', { groupId, changed: changedPairs.length });
-  return true;
+  return changedPairs.map((p) => p.giver);
 }

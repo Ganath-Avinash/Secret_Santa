@@ -30,7 +30,11 @@ body {
 }
 h1, h2, h3 { letter-spacing: -0.022em; line-height: 1.1; font-weight: 600; margin: 0; }
 :focus-visible { outline: 3px solid rgb(var(--focus)); outline-offset: 2px; }
-input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid rgb(var(--focus)); outline-offset: 1px; }
+input:focus-within, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid rgb(var(--focus)); outline-offset: 1px; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+/* Links and link-like buttons sitting inside running text need a non-colour cue (WCAG 1.4.1). */
+p a, li a, p button.text-accent { text-decoration: underline; text-underline-offset: 3px; }
+p a.inline-flex, li a.inline-flex, p a.rounded-full, li a.rounded-full { text-decoration: none; }
+
 .skip-link { position: absolute; left: -999px; top: 8px; background: rgb(var(--text)); color: rgb(var(--bg)); padding: 8px 14px; border-radius: 8px; z-index: 50; }
 .skip-link:focus { left: 8px; }

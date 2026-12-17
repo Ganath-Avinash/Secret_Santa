@@ -1,5 +1,7 @@
 /** Mock database: shape, localStorage persistence and demo seed. Everything here is server-side state; none of it is ever returned as is. */
-import type { GiftStatus, GroupId, Group, MessageItem, Notice, UserId, WishItem } from '../../domain/types';
+import type { BudgetBand, GiftStatus, GroupId, Group, MessageItem, Notice, UserId, WishItem } from '../../domain/types';
+import type { Pair } from '../../domain/draw';
+import { seedPods } from './pods';
 
 export const DB_KEY = 'santa.mock.db.v1';
 export const SESSION_KEY = 'santa.mock.session.v1';
@@ -15,7 +17,7 @@ export interface MemberRec {
   participates: boolean;
   joinedAt: string;
 }
-export interface ThreadRec { id: string; giver: UserId; receiver: UserId; closed: boolean }
+export interface ThreadRec { id: string; giver: UserId; receiver: UserId; closed: boolean; /** Organiser muted it (FR-8.4): hidden from both people. */ muted?: boolean }
 export interface MsgRec { id: string; threadId: string; sender: UserId; direction: MessageItem['direction']; body: string; createdAt: string; reported?: boolean }
 export interface GiftRec {
   status: GiftStatus;
@@ -39,8 +41,29 @@ export interface GroupRec {
   threads: ThreadRec[];
   messages: MsgRec[];
   invitedEmails: string[];
+  /** Choose mode: userId -> up to 3 people they would like to give to. Never shown to anyone else. */
+  preferences?: Record<UserId, UserId[]>;
+  /** Pairs members blocked before the draw. Kept apart from offLimits so the organiser cannot see who blocked whom. */
+  blocks?: Array<[UserId, UserId]>;
+  /** Last round's giver -> receiver pairs, when this group is a new round (FR-2.10). */
+  previousPairs?: Pair[];
+  closedAt?: string;
+  /** ISO time after which addresses are wiped (30 days after closing). */
+  deleteAddressesAt?: string;
+  addressesPurgedAt?: string;
+  /** Keys of reminder notices already created, so they are generated once. */
+  reminded?: string[];
 }
-export interface Db { users: Record<UserId, UserRec>; groups: Record<GroupId, GroupRec>; notices: NoticeRec[] }
+export interface PodMemberRec { userId: UserId; displayName: string; address: string; demo?: boolean }
+export interface PodRec { id: string; occasion: string; band: BudgetBand; currency: string; members: PodMemberRec[]; groupId?: GroupId }
+export interface ReportRec { id: string; groupId: GroupId; reporter: UserId; reported: UserId; reason: string; createdAt: string }
+export interface Db {
+  users: Record<UserId, UserRec>;
+  groups: Record<GroupId, GroupRec>;
+  notices: NoticeRec[];
+  pods: PodRec[];
+  reports: ReportRec[];
+}
 
 export const DEMO_PASSWORD = 'santa-demo-2026';
 export const DEMO_INVITE_CODE = 'NORTHPOLE1';
@@ -82,7 +105,11 @@ export function loadDb(): Db {
   const raw = readKey(DB_KEY);
   if (raw) {
     try {
-      return JSON.parse(raw) as Db;
+      const db = JSON.parse(raw) as Db;
+      // Databases saved before release 3 have no pods or reports.
+      db.pods ??= seedPods();
+      db.reports ??= [];
+      return db;
     } catch {
       /* fall through and reseed */
     }
@@ -179,5 +206,5 @@ export function seed(): Db {
     text: 'The draw is done. Open the reveal to see who you are giving to.',
   }));
 
-  return { users, groups: { [office.group.id]: office, [family.group.id]: family }, notices };
+  return { users, groups: { [office.group.id]: office, [family.group.id]: family }, notices, pods: seedPods(), reports: [] };
 }

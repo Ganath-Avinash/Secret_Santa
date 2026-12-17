@@ -2,7 +2,10 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { ConditionFailedError } from '../../amplify/functions/shared/errors';
-import type { Cond, Crypto, Deps, EncCtx, Item, Key, QueryOpts, Store, Update, WriteOp } from '../../amplify/functions/shared/ports';
+import { InlineMail } from '../../amplify/functions/shared/mail/deliver';
+import { OutboxMail } from '../../amplify/functions/shared/mail/outbox';
+import { SesSender } from '../../amplify/functions/shared/mail/ses';
+import type { Cond, Crypto, Deps, EncCtx, IdeasInput, Item, Key, QueryOpts, Scheduler, Store, Update, WriteOp } from '../../amplify/functions/shared/ports';
 
 const clone = <T>(v: T): T => structuredClone(v);
 const idOf = (k: Key) => `${k.PK}\u0000${k.SK}`;
@@ -142,12 +145,59 @@ export class TestCrypto implements Crypto {
   }
 }
 
+/** Records one-time schedules instead of calling EventBridge Scheduler. */
+export class FakeScheduler implements Scheduler {
+  readonly schedules = new Map<string, { at: Date; payload: Record<string, unknown> }>();
+  readonly removed: string[] = [];
+  /** Set to make every call fail, like an outage or a missing permission. */
+  failing = false;
+  async upsert(name: string, at: Date, payload: Record<string, unknown>) {
+    if (this.failing) throw Object.assign(new Error('scheduler down'), { name: 'AccessDeniedException' });
+    this.schedules.set(name, { at, payload: structuredClone(payload) });
+  }
+  async remove(name: string) {
+    if (this.failing) throw Object.assign(new Error('scheduler down'), { name: 'AccessDeniedException' });
+    this.removed.push(name);
+    this.schedules.delete(name);
+  }
+}
+
+export interface SentEmail {
+  from: string;
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+/** Stands in for the SESv2 client. `unverified` makes it behave like the SES sandbox for those recipients. */
+export class FakeSesClient {
+  readonly sent: SentEmail[] = [];
+  readonly unverified = new Set<string>();
+  failWith?: string;
+  async send(cmd: { input: any }) {
+    const i = cmd.input;
+    const to: string = i.Destination.ToAddresses[0];
+    if (this.failWith) throw Object.assign(new Error('boom'), { name: this.failWith });
+    if (this.unverified.has(to)) throw Object.assign(new Error('Email address is not verified.'), { name: 'MessageRejected' });
+    this.sent.push({ from: i.FromEmailAddress, to, subject: i.Content.Simple.Subject.Data, text: i.Content.Simple.Body.Text.Data, html: i.Content.Simple.Body.Html.Data });
+    return {};
+  }
+}
+
 export interface TestEnv {
   deps: Deps;
   store: MemoryStore;
   crypto: TestCrypto;
   logs: string[];
   advance(ms: number): void;
+  scheduler: FakeScheduler;
+  ses: FakeSesClient;
+  /** The jobs Lambda's view of the world: same table, mail sent in place through the fake SES. */
+  jobsDeps: Deps;
+  /** Sends what is recorded in `ses` through the real SesSender (one-second gap measured on the fake clock). */
+  sender: SesSender;
+  ideasCalls: IdeasInput[];
 }
 
 export function makeEnv(seed = 1): TestEnv {
@@ -164,6 +214,12 @@ export function makeEnv(seed = 1): TestEnv {
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
   const logs: string[] = [];
+  const scheduler = new FakeScheduler();
+  const ses = new FakeSesClient();
+  const log: Deps['log'] = (level, event, fields) => { logs.push(JSON.stringify({ level, event, ...fields })); };
+  // The fake clock moves only when a test asks, and when the sender "sleeps" to keep one message a second.
+  const sender = new SesSender({ from: 'santa@example.com', client: ses as never, now: () => t, sleep: async (ms) => { t += ms; }, log });
+  const ideasCalls: IdeasInput[] = [];
   const deps: Deps = {
     store,
     crypto,
@@ -172,9 +228,12 @@ export function makeEnv(seed = 1): TestEnv {
     inviteCode: () => `CODE${String(++n).padStart(6, '0')}`,
     random,
     appBaseUrl: 'https://app.example',
-    log: (level, event, fields) => logs.push(JSON.stringify({ level, event, ...fields })),
+    log,
+    scheduler,
+    mail: new OutboxMail(store, scheduler, () => new Date(t), () => `mail${String(++n).padStart(6, '0')}-aaaa-bbbb`),
   };
-  return { deps, store, crypto, logs, advance: (ms) => { t += ms; } };
+  const jobsDeps: Deps = { ...deps, mail: { enqueue: (r) => new InlineMail(() => jobsDeps, sender).enqueue(r) } };
+  return { deps, store, crypto, logs, advance: (ms) => { t += ms; }, scheduler, ses, jobsDeps, sender, ideasCalls };
 }
 
 type H = (e: APIGatewayProxyEventV2) => Promise<{ statusCode?: number; body?: string; headers?: Record<string, string | boolean | number> }>;

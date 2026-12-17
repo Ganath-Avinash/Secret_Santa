@@ -6,8 +6,12 @@ export interface DrawInput {
   offLimits: Array<[UserId, UserId]>;
   allowReciprocal: boolean;
   random?: () => number;
+  /** Soft wishes (choose mode): giver -> receivers, most wanted first. Honoured only where every rule allows (FR-2.9). */
+  preferences?: Record<UserId, UserId[]>;
+  /** Last round's pairs (giver -> receiver). Treated as extra forbidden pairs; dropped if that makes the draw impossible (FR-2.10). */
+  previousPairs?: Pair[];
 }
-export type DrawOutcome = { ok: true; pairs: Pair[] } | { ok: false; reason: string; suggestions: string[]; blocking?: UserId };
+export type DrawOutcome = { ok: true; pairs: Pair[]; /** True when the draw had to repeat some of previousPairs. */ usedPreviousPairs?: true } | { ok: false; reason: string; suggestions: string[]; blocking?: UserId };
 export interface RepairInput {
   pairs: Pair[];
   dropout: UserId;

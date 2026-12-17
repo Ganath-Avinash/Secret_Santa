@@ -25,6 +25,12 @@ const api = new SantaApi(stack, 'SantaApi', {
   stage,
   allowedOrigins: process.env.SANTA_ALLOWED_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean),
   appBaseUrl: process.env.SANTA_APP_URL,
+  // Email (FR-7.1): unset means no email leaves; notices still appear in the app.
+  sesFromAddress: process.env.SES_FROM_ADDRESS || undefined,
+  sesRegion: process.env.SES_REGION || undefined,
+  // Gift ideas (FR-11.3): off unless both are set.
+  ideasEnabled: process.env.IDEAS_ENABLED === 'true',
+  bedrockModelId: process.env.BEDROCK_MODEL_ID || undefined,
 });
 
 if (stage === 'prod') {

@@ -145,3 +145,84 @@ describe('repairAssignments', () => {
     });
   });
 });
+
+describe('runDraw preferences (soft)', () => {
+  it('stays valid with arbitrary preferences (500 runs)', () => {
+    fc.assert(
+      fc.property(scenario, fc.array(fc.tuple(fc.nat(), fc.array(fc.nat(), { maxLength: 3 })), { maxLength: 14 }), (s, prefSeeds) => {
+        const { members, offLimits } = build(s);
+        const preferences: Record<string, string[]> = {};
+        for (const [g, rs] of prefSeeds) preferences[members[g % s.n]!.id] = rs.map((r) => members[r % s.n]!.id);
+        const out = runDraw({ members, offLimits, allowReciprocal: s.allowReciprocal, random: seeded(s.seed), preferences });
+        const plain = runDraw({ members, offLimits, allowReciprocal: s.allowReciprocal, random: seeded(s.seed) });
+        if (out.ok) checkRules(out.pairs, members.map((m) => m.id), offLimits, s.allowReciprocal);
+        // Preferences never make a solvable draw fail.
+        else expect(plain.ok).toBe(false);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('honours distinct first choices when no rule blocks them', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 4, max: 12 }), fc.nat(), fc.nat(), (n, shift, seed) => {
+        const members = mk(n);
+        const k = 1 + (shift % (n - 1));
+        const preferences: Record<string, string[]> = {};
+        members.forEach((m, i) => (preferences[m.id] = [members[(i + k) % n]!.id]));
+        const out = runDraw({ members, offLimits: [], allowReciprocal: true, random: seeded(seed), preferences });
+        expect(out.ok).toBe(true);
+        if (out.ok) for (const p of out.pairs) expect(p.receiver).toBe(preferences[p.giver]![0]);
+      }),
+    );
+  });
+
+  it('never honours a preference that an off-limits pair forbids', () => {
+    const members = mk(5);
+    const out = runDraw({ members, offLimits: [['u0', 'u1']], allowReciprocal: true, random: seeded(3), preferences: { u0: ['u1', 'u2'] } });
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.pairs.find((p) => p.giver === 'u0')!.receiver).toBe('u2');
+  });
+});
+
+describe('runDraw previousPairs', () => {
+  it('avoids last round pairs when possible (500 runs)', () => {
+    fc.assert(
+      fc.property(scenario, (s) => {
+        const { members, offLimits } = build(s);
+        const first = runDraw({ members, offLimits, allowReciprocal: s.allowReciprocal, random: seeded(s.seed) });
+        fc.pre(first.ok);
+        if (!first.ok) return;
+        const second = runDraw({ members, offLimits, allowReciprocal: s.allowReciprocal, random: seeded(s.seed + 7), previousPairs: first.pairs });
+        expect(second.ok).toBe(true);
+        if (!second.ok) return;
+        checkRules(second.pairs, members.map((m) => m.id), offLimits, s.allowReciprocal);
+        if (!second.usedPreviousPairs) {
+          const prev = new Set(first.pairs.map((p) => `${p.giver}>${p.receiver}`));
+          for (const p of second.pairs) expect(prev.has(`${p.giver}>${p.receiver}`)).toBe(false);
+        }
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  it('falls back and flags usedPreviousPairs when the exclusion is impossible', () => {
+    // 3 people, no reciprocal: only the two 3-cycles exist. Excluding both cycles' edges leaves nothing.
+    const members = mk(3);
+    const prev: Pair[] = [
+      { giver: 'u0', receiver: 'u1' }, { giver: 'u1', receiver: 'u2' }, { giver: 'u2', receiver: 'u0' },
+      { giver: 'u0', receiver: 'u2' },
+    ];
+    const out = runDraw({ members, offLimits: [], allowReciprocal: false, random: seeded(2), previousPairs: prev });
+    expect(out.ok).toBe(true);
+    if (out.ok) expect(out.usedPreviousPairs).toBe(true);
+  });
+
+  it('does not flag when the exclusion is satisfiable and fails when the draw is impossible anyway', () => {
+    const members = mk(6);
+    const out = runDraw({ members, offLimits: [], allowReciprocal: false, random: seeded(2), previousPairs: [{ giver: 'u0', receiver: 'u1' }] });
+    expect(out.ok && out.usedPreviousPairs).toBeFalsy();
+    const bad = runDraw({ members: mk(3), offLimits: [['u0', 'u1']], allowReciprocal: false, previousPairs: [{ giver: 'u0', receiver: 'u2' }] });
+    expect(bad.ok).toBe(false);
+  });
+});

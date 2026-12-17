@@ -39,11 +39,14 @@ describe('privacy: every route, every caller', () => {
 
     const someMessage = (await w.req<Array<{ id: string; threadId: string }>>(receiver, 'GET', `/v1/groups/${id}/messages`)).body[0]!;
     const noticeId = (await w.req<Array<{ id: string }>>(receiver, 'GET', `/v1/groups/${id}/notices`)).body[0]!.id;
+    // Report the message so the organiser's mute route has a real thread to act on.
+    await w.req(receiver, 'POST', `/v1/groups/${id}/messages/${someMessage.id}/report`);
     const ids = { id, code, userId: users[2]!, noticeId, messageId: someMessage.id };
 
     const callers = [...users, 'stranger'];
     const offenders: string[] = [];
     let responses = 0;
+    const covered: string[] = [];
     const statuses = new Map<number, number>();
     for (const caller of callers) {
       for (const r of ROUTES) {
@@ -53,8 +56,11 @@ describe('privacy: every route, every caller', () => {
         const body = bodyFor(r.name);
         // Withdrawal and mark-out change data; run them last in a separate test.
         if (r.name === 'markMemberOut' || r.name === 'leaveAfterDraw' || r.name === 'leaveGroup') continue;
-        const res = await w.req(caller, method, path, body, { query: 'mug' });
+        // Release 3 routes that end or copy a group, or delete the caller: scanned one by one in the next test.
+        if (['closeGroup', 'startNextRound', 'deleteAccount'].includes(r.name)) continue;
+        const res = await w.req(caller, method, r.name === 'muteThread' ? fill(r.path, { ...ids, messageId: someMessage.threadId }) : path, body, { query: 'mug', band: 'under-500' });
         responses++;
+        covered.push(r.name);
         statuses.set(res.status, (statuses.get(res.status) ?? 0) + 1);
         const ks = keysOf(res.body);
         const isReveal = r.name === 'getReveal';
@@ -64,7 +70,7 @@ describe('privacy: every route, every caller', () => {
           if (/receiverName/.test(leaf) && !isReveal) offenders.push(`${caller} ${r.name}: ${k}`);
         }
         // Names of the other people never travel in message, notice, gift or reveal responses (organiser dashboard lists members by design).
-        if (['listMessages', 'listNotices', 'getGift', 'getReceivedGift', 'sendNudge', 'getMe'].includes(r.name)) {
+        if (['listMessages', 'listNotices', 'getGift', 'getReceivedGift', 'sendNudge', 'getMe', 'getIdeas', 'getPreferences', 'listPods', 'joinPod', 'leavePod', 'reportUser', 'blockUser', 'muteThread'].includes(r.name)) {
           for (const u of users) if (u !== caller) expect(res.raw, `${caller} ${r.name} mentions ${u}`).not.toContain(NAME(u));
         }
         // An address only ever appears in the reveal of the one person who drew that receiver.
@@ -73,7 +79,9 @@ describe('privacy: every route, every caller', () => {
         }
       }
     }
-    expect(responses).toBeGreaterThan(callers.length * 25);
+    expect(responses).toBeGreaterThan(callers.length * 30);
+    // Every release 3 route that stays in the loop was really exercised.
+    expect(covered).toEqual(expect.arrayContaining(['listMembers', 'getPreferences', 'muteThread', 'listPods', 'joinPod', 'leavePod', 'reportUser', 'blockUser', 'getIdeas']));
     expect(offenders).toEqual([]);
     // The scan is only meaningful if many routes really answered with data.
     expect(statuses.get(200) ?? 0).toBeGreaterThan(60);
@@ -208,8 +216,65 @@ describe('privacy: every route, every caller', () => {
   });
 });
 
+describe('privacy: release 3 routes that change the group', () => {
+  const scan = (name: string, caller: string, res: { raw: string; body: unknown }, users: string[], offenders: string[]) => {
+    for (const k of keysOf(res.body)) {
+      const leaf = k.split('.').pop()!;
+      if (FORBIDDEN_KEYS.test(leaf) || /receiverName/.test(leaf)) offenders.push(`${caller} ${name}: ${k}`);
+    }
+    for (const u of users) expect(res.raw, `${name} leaked address of ${u}`).not.toContain(ADDRESS(u));
+  };
+
+  it('close, next round, delete account, pods and ideas answer with no assignment data, address or name', async () => {
+    const w = new World(31);
+    const { id, users } = await w.group(6);
+    await w.drawIt(id);
+    const offenders: string[] = [];
+    const calls: Array<[string, string, string, unknown]> = [
+      ['u3', 'POST', `/v1/groups/${id}/next-round`, undefined], // refused for a participant
+      ['u4', 'DELETE', '/v1/me', undefined], // while the group is drawn, so the repair runs
+      ['org', 'POST', `/v1/groups/${id}/next-round`, undefined],
+      ['u1', 'GET', `/v1/groups/${id}/members`, undefined],
+      ['u1', 'GET', `/v1/groups/${id}/ideas`, undefined],
+      ['u1', 'GET', '/v1/pods', undefined],
+    ];
+    for (const [u, m, p, b] of calls) {
+      const res = await w.req(u, m, p, b);
+      expect(res.status, `${u} ${m} ${p}`).toBeLessThan(500);
+      scan(`${m} ${p}`, u, res, users, offenders);
+      if (m === 'GET' && /members$/.test(p)) for (const x of users) expect(res.raw).not.toContain(NAME(x) + 'x');
+    }
+    expect(offenders).toEqual([]);
+    expect((await w.req('org', 'POST', `/v1/groups/${id}/close`)).status).toBe(200);
+    // After all of that, the rest of the group still sees only its own receiver, and the deleted person is gone from the data.
+    const rest = users.filter((u) => u !== 'u4');
+    const rec = await w.receivers(id, rest);
+    for (const [g, r] of rec) expect(r, g).not.toBe(NAME('u4').replace('Person-', ''));
+    expect(w.env.store.dump()).not.toContain(ADDRESS('u4'));
+  });
+
+  it('a pod\'s data holds no plain address and its responses show no name of another member', async () => {
+    const w = new World(32);
+    const podId = (await w.req<Array<{ id: string }>>('p1', 'GET', '/v1/pods', undefined, { band: '1000-2000' })).body[0]!.id;
+    for (const u of ['p1', 'p2', 'p3']) await w.req(u, 'POST', `/v1/pods/${podId}/join`, { displayName: NAME(u), address: ADDRESS(u) });
+    const listed = await w.req('p4', 'GET', '/v1/pods', undefined, { band: '1000-2000' });
+    for (const u of ['p1', 'p2', 'p3']) {
+      expect(listed.raw).not.toContain(NAME(u));
+      expect(listed.raw).not.toContain(u + '"');
+    }
+    for (const u of ['p1', 'p2', 'p3']) expect(w.env.store.dump()).not.toContain(ADDRESS(u));
+    expect(w.env.logs.join('\n')).not.toContain('Secret Street');
+    const notices = await w.req('p1', 'GET', `/v1/groups/${podId}/notices`);
+    for (const u of ['p1', 'p2', 'p3']) expect(notices.raw).not.toContain(NAME(u));
+  });
+});
+
 function bodyFor(name: string): unknown {
   switch (name) {
+    case 'savePreferences': return { wantToGive: [] };
+    case 'reportUser': return { userId: 'u1', reason: 'unkind' };
+    case 'blockUser': return { userId: 'u2' };
+    case 'joinPod': return { displayName: 'x', address: 'y' };
     case 'createGroup': return { name: 'x', budgetMin: 1, budgetMax: 2, currency: 'INR', wishlistDeadline: '2026-12-01', drawDate: '2026-12-02', allowReciprocal: true };
     case 'updateGroup': return { notes: 'Bring snacks' };
     case 'inviteMembers': return { emails: ['a@example.com'] };

@@ -15,7 +15,7 @@ export interface RouteDef {
   auth: boolean;
   /** Stricter throttle for this route (requests per second, burst). Default throttle applies otherwise. */
   throttle?: { rate: number; burst: number };
-  release: 'R1' | 'R2';
+  release: 'R1' | 'R2' | 'R3';
 }
 
 export const API_BASE = '/v1';
@@ -58,6 +58,22 @@ export const ROUTES: readonly RouteDef[] = [
   { name: 'getReceivedGift', method: 'GET', path: `${g}/gift/received`, target: 'api', auth: true, release: 'R2' },
   { name: 'confirmDelivery', method: 'POST', path: `${g}/gift/received/confirm`, target: 'api', auth: true, release: 'R2' },
   { name: 'leaveAfterDraw', method: 'POST', path: `${g}/leave-after-draw`, target: 'draw-repair', auth: true, throttle: { rate: 2, burst: 5 }, release: 'R2' },
+  // Release 3. The message path keeps the name {messageId} because API Gateway wants one name per path position;
+  // the mute route reads it as a thread id.
+  { name: 'listMembers', method: 'GET', path: `${g}/members`, target: 'api', auth: true, release: 'R3' },
+  { name: 'getPreferences', method: 'GET', path: `${g}/preferences`, target: 'api', auth: true, release: 'R3' },
+  { name: 'savePreferences', method: 'PUT', path: `${g}/preferences`, target: 'api', auth: true, release: 'R3' },
+  { name: 'closeGroup', method: 'POST', path: `${g}/close`, target: 'api', auth: true, release: 'R3' },
+  { name: 'startNextRound', method: 'POST', path: `${g}/next-round`, target: 'api', auth: true, throttle: { rate: 2, burst: 5 }, release: 'R3' },
+  { name: 'muteThread', method: 'POST', path: `${g}/messages/{messageId}/mute`, target: 'api', auth: true, release: 'R3' },
+  // Runs in draw-repair because it may need the repair engine (the caller's receiver and giver are re-matched).
+  { name: 'deleteAccount', method: 'DELETE', path: '/v1/me', target: 'draw-repair', auth: true, throttle: { rate: 1, burst: 3 }, release: 'R3' },
+  { name: 'listPods', method: 'GET', path: '/v1/pods', target: 'api', auth: true, release: 'R3' },
+  { name: 'joinPod', method: 'POST', path: '/v1/pods/{id}/join', target: 'api', auth: true, throttle: { rate: 5, burst: 10 }, release: 'R3' },
+  { name: 'leavePod', method: 'DELETE', path: '/v1/pods/{id}/membership', target: 'api', auth: true, release: 'R3' },
+  { name: 'reportUser', method: 'POST', path: `${g}/report-user`, target: 'api', auth: true, throttle: { rate: 2, burst: 5 }, release: 'R3' },
+  { name: 'blockUser', method: 'POST', path: `${g}/block-user`, target: 'api', auth: true, throttle: { rate: 2, burst: 5 }, release: 'R3' },
+  { name: 'getIdeas', method: 'GET', path: `${g}/ideas`, target: 'api', auth: true, throttle: { rate: 2, burst: 5 }, release: 'R3' },
 ];
 
 /** Routes that must never return anything about who draws whom, except the caller's own receiver on `getReveal`. */
