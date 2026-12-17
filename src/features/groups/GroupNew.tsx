@@ -201,7 +201,7 @@ function InvitesStep({ group: g, onDone }: { group: Group; onDone: () => void })
         {result && (
           <div className="space-y-3">
             <Notice tone="ok">Invite ready. No email is sent from here, so share the link or code yourself.</Notice>
-            <InviteBox code={result.inviteCode} link={result.link} />
+            <InviteBox code={result.inviteCode} link={result.link} groupName={g.name} />
           </div>
         )}
       </div>

@@ -112,6 +112,7 @@ describe('GroupNew', () => {
     await u.click(screen.getByRole('button', { name: 'Create invite' }));
     expect(await screen.findByTestId('invite-code')).toHaveTextContent('XYZ789');
     expect(screen.getByTestId('invite-link')).toHaveTextContent('https://x.test/join/XYZ789');
+    expect(screen.getByRole('link', { name: 'WhatsApp' }).getAttribute('href')).toContain('wa.me');
     await u.click(screen.getByRole('button', { name: 'Continue' }));
 
     await u.selectOptions(await screen.findByLabelText('First person'), 'u2');

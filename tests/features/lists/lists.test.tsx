@@ -121,3 +121,26 @@ describe('guides', () => {
     await waitFor(() => expect(api.saveMyWishlist).toHaveBeenCalledWith(expect.objectContaining({ id: 'l1', items: expect.arrayContaining([expect.objectContaining({ title: 'Blanket' })]) })));
   });
 });
+
+describe('sharing a list', () => {
+  afterEach(() => { Object.defineProperty(navigator, 'share', { value: undefined, configurable: true }); });
+  it('uses the share sheet when available', async () => {
+    api.listMyWishlists.mockResolvedValue([list]);
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    renderAt(<MyLists />, '/lists');
+    await userEvent.click(await screen.findByRole('button', { name: 'Share Birthday ideas' }));
+    expect(share).toHaveBeenCalledWith({ title: 'Birthday ideas', text: 'Here is my wish list, Birthday ideas:', url: `${window.location.origin}/s/abc123` });
+  });
+  it('offers WhatsApp, email and text links otherwise', async () => {
+    api.listMyWishlists.mockResolvedValue([list]);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: vi.fn().mockResolvedValue(undefined) }, configurable: true });
+    renderAt(<MyLists />, '/lists');
+    await userEvent.click(await screen.findByRole('button', { name: 'Share Birthday ideas' }));
+    const wa = screen.getByRole('link', { name: 'WhatsApp' });
+    expect(wa.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/\?text=Here%20is%20my%20wish%20list/);
+    expect(wa.getAttribute('rel')).toContain('noopener');
+    expect(screen.getByRole('link', { name: 'Email' }).getAttribute('href')).toMatch(/^mailto:\?subject=Birthday%20ideas&body=/);
+    expect(screen.getByRole('link', { name: 'Text message' }).getAttribute('href')).toMatch(/^sms:\?&body=/);
+  });
+});

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button } from '../../components';
+import { Button, ShareInvite } from '../../components';
 import type { GroupState, Role, UserId } from '../../domain/types';
 
 /** Parses an ISO date (or date-time) and shows it in the reader's own locale. */
@@ -102,7 +102,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   );
 }
 
-export function InviteBox({ code, link }: { code: string; link: string }) {
+export function InviteBox({ code, link, groupName }: { code: string; link: string; groupName: string }) {
   return (
     <div className="space-y-4 rounded-2xl bg-bg p-5">
       <div>
@@ -115,6 +115,7 @@ export function InviteBox({ code, link }: { code: string; link: string }) {
         <p className="break-all text-[15px]" data-testid="invite-link">{link}</p>
         <CopyButton text={link} label="Copy link" />
       </div>
+      <ShareInvite title={`Join ${groupName}`} text={`You are invited to ${groupName}. Join here:`} url={link} />
     </div>
   );
 }
