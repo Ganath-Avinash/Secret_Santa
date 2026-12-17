@@ -340,9 +340,9 @@ describe('Release 3 groups', () => {
     const u = userEvent.setup();
     mount(<GroupHome />, '/groups/g1', '/groups/:id');
     expect(await screen.findByText(/wish, not a promise/)).toBeInTheDocument();
-    expect(screen.getByText('1. Ravi')).toBeInTheDocument();
-    await u.selectOptions(screen.getByLabelText('Add a person'), 'u2');
-    await u.click(screen.getByRole('button', { name: 'Move Priya up' }));
+    expect(await screen.findByText('1. Ravi')).toBeInTheDocument();
+    await u.selectOptions(await screen.findByLabelText('Add a person'), 'u2');
+    await u.click(await screen.findByRole('button', { name: 'Move Priya up' }));
     await u.click(screen.getByRole('button', { name: 'Save my wishes' }));
     await waitFor(() => expect(savePreferences).toHaveBeenCalledWith('g1', { wantToGive: ['u2', 'u3'] }));
   });
