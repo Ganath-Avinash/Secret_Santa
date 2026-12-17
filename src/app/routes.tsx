@@ -25,6 +25,11 @@ const Gift = lazy(() => import('../features/gift'));
 const Pods = lazy(() => import('../features/pods'));
 const Ideas = lazy(() => import('../features/ideas'));
 const Account = lazy(() => import('../features/account'));
+const MyLists = lazy(() => import('../features/lists'));
+const ListEdit = lazy(() => import('../features/lists/ListEdit'));
+const Following = lazy(() => import('../features/lists/Following'));
+const SharedList = lazy(() => import('../features/lists/SharedList'));
+const Guides = lazy(() => import('../features/lists/Guides'));
 
 export const routes: RouteObject[] = [
   {
@@ -37,6 +42,7 @@ export const routes: RouteObject[] = [
       { path: '/verify', element: L(Verify) },
       { path: '/reset', element: L(Reset) },
       { path: '/join/:code', element: L(Join) },
+      { path: '/s/:code', element: L(SharedList) },
       {
         element: <RequireAuth />,
         children: [
@@ -50,6 +56,11 @@ export const routes: RouteObject[] = [
           { path: '/groups/:id/ideas', element: L(Ideas) },
           { path: '/pods', element: L(Pods) },
           { path: '/account', element: L(Account) },
+          { path: '/lists', element: L(MyLists) },
+          { path: '/lists/new', element: L(ListEdit) },
+          { path: '/lists/:id', element: L(ListEdit) },
+          { path: '/following', element: L(Following) },
+          { path: '/guides', element: L(Guides) },
         ],
       },
       { path: '*', element: <p className="p-12 text-center text-muted">This page does not exist. <a className="text-accent" href="/">Go home</a>.</p> },
