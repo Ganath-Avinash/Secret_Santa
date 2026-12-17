@@ -7,6 +7,8 @@ const SCALE = PERF.pixelScale;
 /** CSS px of canvas reserved above the heading box for snow to pile into. */
 const PAD_CSS = 24;
 const MAX_DEPTH = 5;
+/** Snow may bury at most this share of the font size, so small headlines stay legible. */
+const MAX_DEPTH_EM = 0.24;
 const SNOW = '#ffffff';
 const SHADOW = '#bfdcf5';
 const SEED = 7;
@@ -29,6 +31,7 @@ export class SnowCap {
   private driftR = new Float32Array(0);
   private driftLen = new Uint8Array(0);
   private driftN = 0;
+  private maxDepth = MAX_DEPTH;
 
   private target = 0;
   private shown = 0;
@@ -117,6 +120,7 @@ export class SnowCap {
     const box = h.getBoundingClientRect();
     if (box.width < 4 || box.height < 4) return;
     const cs = getComputedStyle(h);
+    this.maxDepth = Math.max(1, Math.min(MAX_DEPTH, Math.floor((parseFloat(cs.fontSize) * MAX_DEPTH_EM) / SCALE)));
     const cols = Math.ceil(box.width / SCALE);
     const rows = Math.ceil((box.height + PAD_CSS) / SCALE);
 
@@ -227,7 +231,7 @@ export class SnowCap {
     for (let b = 0; b < bands; b++) {
       for (let x = 0; x < cols; x++) {
         const t = sky[b * cols + x];
-        if (t && columnDepth(cap, MAX_DEPTH, bump[x])) ctx.fillRect(x, t, 1, 1);
+        if (t && columnDepth(cap, this.maxDepth, bump[x])) ctx.fillRect(x, t, 1, 1);
       }
     }
     ctx.fillStyle = SNOW;
@@ -235,7 +239,7 @@ export class SnowCap {
       for (let x = 0; x < cols; x++) {
         const t = sky[b * cols + x];
         if (!t) continue;
-        const d = columnDepth(cap, MAX_DEPTH, bump[x]);
+        const d = columnDepth(cap, this.maxDepth, bump[x]);
         if (d) ctx.fillRect(x, t - d, 1, d); // rows t-d .. t-1 above, covering the letter's top pixel row
       }
     }

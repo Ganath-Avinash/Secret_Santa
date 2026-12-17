@@ -8,7 +8,8 @@
 @tailwind utilities;
 
 @layer base {
-  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  /* scroll-padding keeps anchor jumps and focused controls clear of the 56px sticky nav (WCAG 2.4.11) */
+  html { scroll-behavior: smooth; scroll-padding-top: 5rem; -webkit-text-size-adjust: 100%; }
   body {
     margin: 0;
     font-family: theme('fontFamily.body');

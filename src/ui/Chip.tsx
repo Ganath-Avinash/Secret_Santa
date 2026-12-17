@@ -10,8 +10,8 @@ type Props = {
 };
 
 const tones = {
-  default: 'border-ink/30 bg-snow/80 text-accent',
-  go: 'border-go bg-snow/90 text-go',
+  default: 'border-ink/30 bg-snow/95 text-accent',
+  go: 'border-go bg-snow/95 text-go',
   solid: 'border-ink bg-ink text-snow',
 } as const;
 

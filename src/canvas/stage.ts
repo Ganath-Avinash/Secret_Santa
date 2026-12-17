@@ -31,6 +31,7 @@ export class StageController {
     const weak = (nav.hardwareConcurrency || 8) <= 4 || (nav.deviceMemory || 8) <= 4;
     this.gov = new QualityGovernor({ startTier: weak ? 1 : 0 });
     this.renderer = new Renderer(canvas, TIERS[this.gov.tier], getParams());
+    this.stats.tier = this.gov.tier;
     this.hidden = document.hidden;
     this.mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     this.reduced = this.mq.matches;
@@ -54,9 +55,9 @@ export class StageController {
     this.sync();
   }
 
-  /** Call when the weather id changes (matters for reduced motion). */
+  /** Call when the weather id changes (matters for reduced motion and while paused: the loop is stopped). */
   notifyWeather(): void {
-    if (!this.reduced) return;
+    if (!this.reduced && !this.paused) return;
     this.drawStatic();
     window.clearTimeout(this.staticTimer);
     // colors blend for a few seconds, repaint once after they settle

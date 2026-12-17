@@ -46,7 +46,7 @@ export default function Nav() {
   return (
     <header className="nav-surface sticky top-0 z-40">
       <nav aria-label="Primary" className="wrap relative flex h-14 items-center justify-between gap-4">
-        <a href="#top" className="font-display text-base font-black sm:text-lg" onClick={() => setOpen(false)}>
+        <a href="#top" className="inline-flex min-h-11 items-center font-display text-base font-black sm:text-lg" onClick={() => setOpen(false)}>
           Secret Santa, Sorted
         </a>
         <button
