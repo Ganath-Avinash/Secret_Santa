@@ -99,10 +99,9 @@ function httpUrl(v: unknown, field: string): string | undefined {
   return u.toString();
 }
 
-export function wishlist(v: unknown, newId: () => string): Array<Required<Pick<WishItem, 'id' | 'title'>> & Omit<WishItem, 'id' | 'title'>> {
+export function wishlist(v: unknown, newId: () => string, range: { min: number; max: number } = { min: LIMITS.wishlistMin, max: LIMITS.wishlistMax }): Array<Required<Pick<WishItem, 'id' | 'title'>> & Omit<WishItem, 'id' | 'title'>> {
   if (!Array.isArray(v)) throw invalid('items must be a list.');
-  if (v.length < LIMITS.wishlistMin || v.length > LIMITS.wishlistMax)
-    throw invalid(`A wishlist needs ${LIMITS.wishlistMin} to ${LIMITS.wishlistMax} items.`);
+  if (v.length < range.min || v.length > range.max) throw invalid(`A wishlist needs ${range.min} to ${range.max} items.`);
   const seen = new Set<string>();
   return v.map((raw, i) => {
     const o = asObject(raw, `Item ${i + 1}`);
@@ -146,4 +145,16 @@ export function pick<T extends string>(o: Obj, keys: readonly T[]): Partial<Reco
 export function oneOf<T extends string>(v: unknown, allowed: readonly T[], field: string): T {
   if (typeof v !== 'string' || !(allowed as readonly string[]).includes(v)) throw invalid(`${field} must be one of: ${allowed.join(', ')}.`);
   return v as T;
+}
+
+const BIRTHDAY_RE = /^(\d{2})-(\d{2})$/;
+const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]; // February allows 29 (leap day)
+
+/** 'MM-DD', a real calendar day. 02-29 is accepted. */
+export function birthday(v: unknown): string {
+  const m = typeof v === 'string' ? BIRTHDAY_RE.exec(v) : null;
+  const month = m ? Number(m[1]) : 0;
+  const day = m ? Number(m[2]) : 0;
+  if (!m || month < 1 || month > 12 || day < 1 || day > DAYS_IN_MONTH[month - 1]!) throw invalid('birthday must be a real date as MM-DD, for example 03-27.');
+  return v as string;
 }

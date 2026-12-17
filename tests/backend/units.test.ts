@@ -27,9 +27,9 @@ describe('route table', () => {
     expect(new Set(keys).size).toBe(keys.length);
   });
 
-  it('puts every path under /v1 and makes only the invite preview public', () => {
+  it('puts every path under /v1 and makes only the invite preview and shared view public', () => {
     for (const r of ROUTES) expect(r.path.startsWith('/v1/')).toBe(true);
-    expect(ROUTES.filter((r) => !r.auth).map((r) => r.name)).toEqual(['previewInvite']);
+    expect(ROUTES.filter((r) => !r.auth).map((r) => r.name)).toEqual(['previewInvite', 'viewSharedPublic']);
   });
 
   it('keeps the draw transaction inside the 100 item cap for the largest group', () => {

@@ -73,4 +73,12 @@ describe('account', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.getByLabelText('Name')).toBeTruthy());
   });
+  it('saves a birthday from month and day selects', async () => {
+    api.updateMe.mockResolvedValue({ ...me, birthday: '03-07' });
+    draw();
+    await userEvent.selectOptions(await screen.findByLabelText('Month'), '03');
+    await userEvent.selectOptions(screen.getByLabelText('Day'), '07');
+    await userEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => expect(api.updateMe).toHaveBeenCalledWith({ name: 'Asha', birthday: '03-07' }));
+  });
 });

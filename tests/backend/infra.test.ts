@@ -90,7 +90,7 @@ describe('CDK stack', () => {
     const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')) as Array<{ Properties: { RouteKey: string; AuthorizationType: string } }>;
     expect(routes.map((r) => r.Properties.RouteKey).sort()).toEqual(ROUTES.map((r) => `${r.method} ${r.path}`).sort());
     const open = routes.filter((r) => r.Properties.AuthorizationType !== 'JWT');
-    expect(open.map((r) => r.Properties.RouteKey)).toEqual(['GET /v1/invites/{code}']);
+    expect(open.map((r) => r.Properties.RouteKey)).toEqual(['GET /v1/invites/{code}', 'GET /v1/shared/{code}']);
   });
 
   it('throttles the stage and the sensitive routes, and keeps personal data out of access logs', () => {

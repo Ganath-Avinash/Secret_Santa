@@ -2,6 +2,8 @@
 export const groupPk = (groupId: string) => `GROUP#${groupId}`;
 export const userPk = (userId: string) => `USER#${userId}`;
 export const invitePk = (code: string) => `INVITE#${code}`;
+/** Phase A: share code -> { ownerId, listId }. Unique by conditional put. */
+export const sharePk = (code: string) => `SHARE#${code}`;
 export const ratePk = (userId: string) => `RATE#${userId}`;
 /** Release 3: pods (SDD 4.1 `POD#season#band` / `POD#id`), a pointer from pod id to its partition, mail outbox and day buckets for the jobs Lambda. */
 export const podPk = (season: string, band: string) => `POD#${season}#${band}`;
@@ -38,6 +40,10 @@ export const SK = {
   podRef: 'REF',
   podMember: (podId: string) => `PODMEM#${podId}`,
   outbox: 'MAIL',
+  shareMeta: 'META',
+  /** Phase A: USER#id / WISHLIST#listId (personal list) and USER#id / FOLLOW#listId (a list the user follows). */
+  wishlist: (listId: string) => `WISHLIST#${listId}`,
+  follow: (listId: string) => `FOLLOW#${listId}`,
 } as const;
 
 export const PREFIX = {
@@ -53,6 +59,8 @@ export const PREFIX = {
   thread: 'THREAD#',
   report: 'REPORT#',
   pod: 'POD#',
+  wishlist: 'WISHLIST#',
+  follow: 'FOLLOW#',
 } as const;
 
 export const keyOf = (pk: string, sk: string) => ({ PK: pk, SK: sk });

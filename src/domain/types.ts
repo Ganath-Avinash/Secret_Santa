@@ -12,6 +12,8 @@ export interface Profile {
   name: string;
   email: string;
   phone?: string;
+  /** Birthday as 'MM-DD' (no year). Followers get a reminder (phase A). */
+  birthday?: string;
 }
 
 export interface Group {
@@ -253,3 +255,61 @@ export interface GiftIdeas {
   /** 'sample' for the offline helper, 'bedrock' when the backend flag is on. */
   source: 'sample' | 'bedrock';
 }
+
+
+/* ---------- Phase A: personal wish lists, following, gift guides ---------- */
+
+export type WishTheme =
+  | 'general' | 'birthday' | 'christmas' | 'kids' | 'baby' | 'graduation' | 'back-to-school' | 'anniversary';
+export const WISH_THEMES: Array<{ id: WishTheme; label: string }> = [
+  { id: 'general', label: 'Everyday' }, { id: 'birthday', label: 'Birthday' }, { id: 'christmas', label: 'Christmas' },
+  { id: 'kids', label: 'Kids' }, { id: 'baby', label: 'Baby' }, { id: 'graduation', label: 'Graduation' },
+  { id: 'back-to-school', label: 'Back to school' }, { id: 'anniversary', label: 'Anniversary' },
+];
+
+export type WishVisibility = 'private' | 'link';
+
+export interface PersonalWishlist {
+  id: string;
+  title: string;
+  theme: WishTheme;
+  /** 'link' = anyone with the share code can view and follow it. */
+  visibility: WishVisibility;
+  /** Present for the owner. Used in /s/:code links. */
+  shareCode: string;
+  items: WishItem[];
+  updatedAt: string;
+}
+
+export interface FollowedWishlist {
+  id: string;
+  ownerName: string;
+  /** Owner's birthday 'MM-DD' if shared. */
+  ownerBirthday?: string;
+  title: string;
+  theme: WishTheme;
+  itemCount: number;
+  shareCode: string;
+}
+
+export interface SharedWishlistView {
+  ownerName: string;
+  list: Pick<PersonalWishlist, 'id' | 'title' | 'theme' | 'items' | 'shareCode'>;
+  following: boolean;
+}
+
+export interface UpcomingBirthday {
+  ownerName: string;
+  birthday: string; // 'MM-DD'
+  daysAway: number;
+  listId: string;
+}
+
+export interface GiftGuide {
+  id: string;
+  title: string;
+  blurb: string;
+  products: Product[];
+}
+
+export const PERSONAL_LIST_MAX_ITEMS = 50;

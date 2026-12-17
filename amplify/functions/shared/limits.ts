@@ -11,6 +11,8 @@ export const RATE = {
   report: { limit: 10, windowSec: 3600 },
   ideas: { limit: 10, windowSec: 3600 },
   podJoin: { limit: 10, windowSec: 600 },
+  follow: { limit: 60, windowSec: 3600 },
+  wishlistSave: { limit: 60, windowSec: 3600 },
 } as const;
 export const PRE_DRAW_STATES = ['DRAFT', 'OPEN', 'WISHLISTS'] as const;
 export const DRAWN_STATES = ['DRAWN', 'SHOPPING', 'DELIVERED'] as const;
@@ -29,3 +31,6 @@ export const RELEASE3 = {
   mailDelaySec: 90,
   reportReasonMax: 300,
 } as const;
+
+/** Phase A. Item cap comes from PERSONAL_LIST_MAX_ITEMS in the shared domain types. */
+export const PHASE_A = { maxLists: 20, maxFollowing: 100, maxBirthdayDays: 366, defaultBirthdayDays: 30, titleMax: 80 } as const;

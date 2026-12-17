@@ -6,7 +6,7 @@
  */
 import type {
   CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupSummary, GiftView, MembershipInput, MessageItem, Notice,
-  BudgetBand, GiftIdeas, GroupMemberLite, PodSummary, Preferences, Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem, WishlistSaveResult, ApiErrorCode,
+  BudgetBand, FollowedWishlist, GiftGuide, GiftIdeas, PersonalWishlist, SharedWishlistView, UpcomingBirthday, GroupMemberLite, PodSummary, Preferences, Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem, WishlistSaveResult, ApiErrorCode,
 } from '../domain/types';
 import { ApiError } from '../domain/types';
 import type { SantaApi, Session } from './contract';
@@ -150,14 +150,14 @@ async function freshTokens(): Promise<Tokens | null> {
 
 /* ---------- REST ---------- */
 
-async function call<T>(method: string, path: string, opts: { body?: unknown; query?: Record<string, string | number | undefined>; auth?: boolean } = {}): Promise<T> {
+async function call<T>(method: string, path: string, opts: { body?: unknown; query?: Record<string, string | number | undefined>; auth?: boolean | 'optional' } = {}): Promise<T> {
   const { apiUrl } = env();
   if (!apiUrl) throw new ApiError('INVALID', 'VITE_API_URL is not set.');
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (opts.auth !== false) {
     const t = await freshTokens();
-    if (!t) throw new ApiError('UNAUTHENTICATED', 'Please sign in.');
-    headers.Authorization = t.idToken;
+    if (!t && opts.auth !== 'optional') throw new ApiError('UNAUTHENTICATED', 'Please sign in.');
+    if (t) headers.Authorization = t.idToken;
   }
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
   const qs = Object.entries(opts.query ?? {})
@@ -355,5 +355,26 @@ export function createHttpApi(): SantaApi {
       await call('POST', `${g(id)}/block-user`, { body: { userId } });
     },
     getGiftIdeas: (id) => call<GiftIdeas>('GET', `${g(id)}/ideas`),
+
+    /* ----- phase A ----- */
+    listMyWishlists: () => call<PersonalWishlist[]>('GET', '/me/wishlists'),
+    saveMyWishlist: (input) =>
+      input.id
+        ? call<PersonalWishlist>('PUT', `/me/wishlists/${encodeURIComponent(input.id)}`, { body: input })
+        : call<PersonalWishlist>('POST', '/me/wishlists', { body: input }),
+    async deleteMyWishlist(id) {
+      await call('DELETE', `/me/wishlists/${encodeURIComponent(id)}`);
+    },
+    viewSharedWishlist: (code) => call<SharedWishlistView>('GET', `/shared/${encodeURIComponent(code)}`, { auth: 'optional' }),
+    async followWishlist(code) {
+      await call('POST', `/me/following/${encodeURIComponent(code)}`);
+    },
+    async unfollowWishlist(listId) {
+      await call('DELETE', `/me/following/${encodeURIComponent(listId)}`);
+    },
+    listFollowing: () => call<FollowedWishlist[]>('GET', '/me/following'),
+    getFollowedWishlist: (listId) => call<SharedWishlistView>('GET', `/me/following/${encodeURIComponent(listId)}`),
+    upcomingBirthdays: (withinDays) => call<UpcomingBirthday[]>('GET', '/me/birthdays', { query: { days: withinDays } }),
+    getGiftGuides: () => call<GiftGuide[]>('GET', '/guides', { auth: 'optional' }),
   };
 }

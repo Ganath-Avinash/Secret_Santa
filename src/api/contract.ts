@@ -1,5 +1,6 @@
 /** FROZEN CONTRACT. Every screen talks to this interface only. Two implementations: mock.ts and http.ts. */
 import type {
+  FollowedWishlist, GiftGuide, PersonalWishlist, SharedWishlistView, UpcomingBirthday, WishTheme, WishVisibility,
   BudgetBand, GiftIdeas, GroupMemberLite, MatchMode, PodJoinInput, PodSummary, Preferences,
   CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupSummary, GiftView, MembershipInput,
   MessageItem, Notice, Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem,
@@ -40,7 +41,7 @@ export interface CreateGroupInput {
 
 export interface SantaApi extends AuthApi {
   getMe(): Promise<Profile>;
-  updateMe(input: { name: string; phone?: string }): Promise<Profile>;
+  updateMe(input: { name: string; phone?: string; birthday?: string }): Promise<Profile>;
 
   createGroup(input: CreateGroupInput): Promise<Group>;
   listGroups(): Promise<GroupSummary[]>;
@@ -108,4 +109,18 @@ export interface SantaApi extends AuthApi {
 
   /** FR-11.3: gift ideas behind a feature flag. */
   getGiftIdeas(id: GroupId): Promise<GiftIdeas>;
+
+  /* Phase A: personal wish lists, following, gift guides */
+  listMyWishlists(): Promise<PersonalWishlist[]>;
+  /** Creates when id is empty. Max PERSONAL_LIST_MAX_ITEMS items. */
+  saveMyWishlist(input: { id?: string; title: string; theme: WishTheme; visibility: WishVisibility; items: WishItem[] }): Promise<PersonalWishlist>;
+  deleteMyWishlist(id: string): Promise<void>;
+  /** Public by share code: no sign-in needed to view; following needs sign-in. */
+  viewSharedWishlist(shareCode: string): Promise<SharedWishlistView>;
+  followWishlist(shareCode: string): Promise<void>;
+  unfollowWishlist(listId: string): Promise<void>;
+  listFollowing(): Promise<FollowedWishlist[]>;
+  getFollowedWishlist(listId: string): Promise<SharedWishlistView>;
+  upcomingBirthdays(withinDays?: number): Promise<UpcomingBirthday[]>;
+  getGiftGuides(): Promise<GiftGuide[]>;
 }

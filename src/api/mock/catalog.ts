@@ -1,5 +1,5 @@
 /** Sample product catalog for the wishlist finder (FR-3.7, FR-3.8). Fictional listings, honest INR prices, no images or brands. */
-import type { Product } from '../../domain/types';
+import type { GiftGuide, Product } from '../../domain/types';
 
 interface Entry { id: string; title: string; price: number; tags: string }
 
@@ -38,4 +38,25 @@ export function searchCatalog(query: string, maxPrice?: number): Product[] {
     const hay = `${e.title} ${e.tags}`.toLowerCase();
     return words.every((w) => hay.includes(w));
   }).map((e) => ({ id: e.id, title: e.title, price: e.price, currency: 'INR', sample: true }));
+}
+
+const toProduct = (e: Entry): Product => ({ id: e.id, title: e.title, price: e.price, currency: 'INR', sample: true });
+
+const GUIDES: Array<{ id: string; title: string; blurb: string; ids: string[] | { maxPrice: number } }> = [
+  { id: 'under-500', title: 'Under 500', blurb: 'Small price, big smile.', ids: { maxPrice: 500 } },
+  { id: 'home-cook', title: 'For the home cook', blurb: 'Things that make the kitchen a happier place.', ids: ['sample-001', 'sample-021', 'sample-022', 'sample-013', 'sample-015'] },
+  { id: 'desk-study', title: 'Desk and study', blurb: 'For long hours of work and learning.', ids: ['sample-004', 'sample-005', 'sample-023', 'sample-010', 'sample-020'] },
+  { id: 'cosy-evenings', title: 'Cosy evenings', blurb: 'Warm, quiet and unhurried.', ids: ['sample-003', 'sample-016', 'sample-017', 'sample-019', 'sample-012', 'sample-014'] },
+  { id: 'for-kids', title: 'For kids', blurb: 'Playful picks for young ones.', ids: ['sample-011', 'sample-012', 'sample-005', 'sample-014', 'sample-020', 'sample-006'] },
+  { id: 'thoughtful-small', title: 'Thoughtful and small', blurb: 'Little gifts that show you paid attention.', ids: ['sample-010', 'sample-003', 'sample-013', 'sample-004', 'sample-019'] },
+];
+
+/** Six labelled sample guides built from the sample catalog; each holds 4 to 6 products. */
+export function sampleGuides(): GiftGuide[] {
+  return GUIDES.map((g) => {
+    const picked = Array.isArray(g.ids)
+      ? g.ids.map((id) => ENTRIES.find((e) => e.id === id)).filter((e): e is Entry => !!e)
+      : ENTRIES.filter((e) => e.price <= (g.ids as { maxPrice: number }).maxPrice).slice(0, 6);
+    return { id: g.id, title: g.title, blurb: g.blurb, products: picked.map(toProduct) };
+  });
 }
