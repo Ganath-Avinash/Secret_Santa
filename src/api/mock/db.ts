@@ -1,12 +1,12 @@
 /** Mock database: shape, localStorage persistence and demo seed. Everything here is server-side state; none of it is ever returned as is. */
-import type { BudgetBand, GiftStatus, GroupId, Group, MessageItem, Notice, UserId, WishItem } from '../../domain/types';
+import type { BudgetBand, GiftStatus, GroupId, Group, MessageItem, Notice, UserId, WishItem, WishTheme, WishVisibility } from '../../domain/types';
 import type { Pair } from '../../domain/draw';
 import { seedPods } from './pods';
 
 export const DB_KEY = 'santa.mock.db.v1';
 export const SESSION_KEY = 'santa.mock.session.v1';
 
-export interface UserRec { id: UserId; name: string; email: string; phone?: string; password: string; confirmed: boolean }
+export interface UserRec { id: UserId; name: string; email: string; phone?: string; password: string; confirmed: boolean; /** 'MM-DD' */ birthday?: string }
 export interface MemberRec {
   userId: UserId;
   displayName: string;
@@ -57,16 +57,31 @@ export interface GroupRec {
 export interface PodMemberRec { userId: UserId; displayName: string; address: string; demo?: boolean }
 export interface PodRec { id: string; occasion: string; band: BudgetBand; currency: string; members: PodMemberRec[]; groupId?: GroupId }
 export interface ReportRec { id: string; groupId: GroupId; reporter: UserId; reported: UserId; reason: string; createdAt: string }
+export interface ListRec {
+  id: string;
+  ownerId: UserId;
+  title: string;
+  theme: WishTheme;
+  visibility: WishVisibility;
+  shareCode: string;
+  items: WishItem[];
+  updatedAt: string;
+}
+export interface FollowRec { userId: UserId; listId: string; createdAt: string }
 export interface Db {
   users: Record<UserId, UserRec>;
   groups: Record<GroupId, GroupRec>;
   notices: NoticeRec[];
   pods: PodRec[];
   reports: ReportRec[];
+  /** Phase A: personal wish lists and who follows them. */
+  lists: ListRec[];
+  follows: FollowRec[];
 }
 
 export const DEMO_PASSWORD = 'santa-demo-2026';
 export const DEMO_INVITE_CODE = 'NORTHPOLE1';
+export const DEMO_LIST_CODE = 'DEMOLIST1';
 
 /* ---------- storage ---------- */
 
@@ -109,6 +124,9 @@ export function loadDb(): Db {
       // Databases saved before release 3 have no pods or reports.
       db.pods ??= seedPods();
       db.reports ??= [];
+      // Databases saved before phase A have no personal lists or follows.
+      db.lists ??= [];
+      db.follows ??= [];
       return db;
     } catch {
       /* fall through and reseed */
@@ -134,6 +152,12 @@ export function randomHex(n: number): string {
 export const newId = (prefix: string): string => `${prefix}_${randomHex(12)}`;
 
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export function newShareCode(): string {
+  const bytes = new Uint8Array(8);
+  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
+  else for (let i = 0; i < 8; i++) bytes[i] = Math.floor(Math.random() * 256);
+  return Array.from(bytes, (b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('');
+}
 export function newInviteCode(): string {
   const bytes = new Uint8Array(10);
   if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes);
@@ -206,5 +230,11 @@ export function seed(): Db {
     text: 'The draw is done. Open the reveal to see who you are giving to.',
   }));
 
-  return { users, groups: { [office.group.id]: office, [family.group.id]: family }, notices, pods: seedPods(), reports: [] };
+  users.u_demo_asha.birthday = '12-28';
+  const lists: ListRec[] = [{
+    id: 'l_demo_birthday', ownerId: 'u_demo_asha', title: 'Birthday', theme: 'birthday', visibility: 'link', shareCode: DEMO_LIST_CODE,
+    items: wish('ab', [['Insulated steel water bottle', 799], ['Hardcover notebook, A5', 299], ['Dark chocolate gift box', 849]]), updatedAt: at,
+  }];
+
+  return { users, groups: { [office.group.id]: office, [family.group.id]: family }, notices, pods: seedPods(), reports: [], lists, follows: [] };
 }

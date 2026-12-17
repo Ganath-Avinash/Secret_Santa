@@ -5,20 +5,21 @@
  * giver or another member's match. Demo passwords are stored in plain text here because this is a mock.
  */
 import type {
+  FollowedWishlist, GiftGuide, PersonalWishlist, SharedWishlistView, UpcomingBirthday, WishTheme, WishVisibility,
   GiftIdeas, GroupMemberLite, PodJoinInput, PodSummary, Preferences,
   CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupState, GroupSummary, GiftView, MembershipInput,
   MessageItem, Notice, NoticeKind, Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem,
   WishlistSaveResult,
 } from '../domain/types';
-import { ApiError, BUDGET_BANDS, LIMITS } from '../domain/types';
+import { ApiError, BUDGET_BANDS, LIMITS, PERSONAL_LIST_MAX_ITEMS, WISH_THEMES } from '../domain/types';
 import { repairAssignments, runDraw } from '../domain/draw';
 import type { Pair } from '../domain/draw';
 import type { CreateGroupInput, SantaApi, Session } from './contract';
-import { searchCatalog } from './mock/catalog';
+import { sampleGuides, searchCatalog } from './mock/catalog';
 import { sampleIdeas } from './mock/ideas';
 import { POD_CAPACITY, POD_DRAW_DAYS, POD_MIN, POD_WISHLIST_DAYS, SYSTEM_ORGANISER_ID, createPodGroup, memberFromPod, notifyPodReady, podNote } from './mock/pods';
-import type { Db, GiftRec, GroupRec, MemberRec, UserRec } from './mock/db';
-import { DB_KEY, SESSION_KEY, loadDb, newId, newInviteCode, readKey, saveDb, writeKey } from './mock/db';
+import type { Db, GiftRec, GroupRec, ListRec, MemberRec, UserRec } from './mock/db';
+import { DB_KEY, SESSION_KEY, loadDb, newId, newInviteCode, newShareCode, readKey, saveDb, writeKey } from './mock/db';
 
 export { DEMO_INVITE_CODE, DEMO_PASSWORD } from './mock/db';
 
@@ -171,6 +172,10 @@ function cleanWishlist(items: WishItem[]): WishItem[] {
   if (!Array.isArray(items) || items.length < LIMITS.wishlistMin || items.length > LIMITS.wishlistMax) {
     throw bad(`A wishlist needs ${LIMITS.wishlistMin} to ${LIMITS.wishlistMax} items.`);
   }
+  return cleanItems(items);
+}
+
+function cleanItems(items: WishItem[]): WishItem[] {
   const seen = new Set<string>();
   return items.map((it) => {
     const out: WishItem = { id: typeof it.id === 'string' && it.id && !seen.has(it.id) ? it.id : newId('w'), title: text(it.title, 'Item title', 1, 120) };
@@ -187,6 +192,67 @@ function cleanWishlist(items: WishItem[]): WishItem[] {
     }
     return out;
   });
+}
+
+/* ---------- phase A helpers ---------- */
+
+/** True for a real calendar date written 'MM-DD' (29 February allowed). */
+function validBirthday(v: string): boolean {
+  const m = /^(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const d = new Date(Date.UTC(2000, Number(m[1]) - 1, Number(m[2])));
+  return d.getUTCMonth() === Number(m[1]) - 1 && d.getUTCDate() === Number(m[2]);
+}
+
+function daysUntilBirthday(md: string, now: Date): number {
+  const [mo, da] = md.split('-').map(Number);
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  for (let y = now.getUTCFullYear(); y <= now.getUTCFullYear() + 8; y++) {
+    const t = new Date(Date.UTC(y, mo - 1, da));
+    if (t.getUTCMonth() !== mo - 1) continue; // 29 February in a non-leap year
+    if (t.getTime() >= today) return Math.round((t.getTime() - today) / DAY_MS);
+  }
+  return 0;
+}
+
+function profileOf(u: UserRec): Profile {
+  const p: Profile = { id: u.id, name: u.name, email: u.email };
+  if (u.phone) p.phone = u.phone;
+  if (u.birthday) p.birthday = u.birthday;
+  return p;
+}
+
+function personalOf(l: ListRec): PersonalWishlist {
+  return clone({ id: l.id, title: l.title, theme: l.theme, visibility: l.visibility, shareCode: l.shareCode, items: l.items, updatedAt: l.updatedAt });
+}
+
+function sharedView(db: Db, l: ListRec, viewer: UserRec | null): SharedWishlistView {
+  const owner = db.users[l.ownerId];
+  return clone({
+    ownerName: owner?.name ?? 'Someone',
+    list: { id: l.id, title: l.title, theme: l.theme, items: l.items, shareCode: l.shareCode },
+    following: !!viewer && db.follows.some((f) => f.userId === viewer.id && f.listId === l.id),
+  });
+}
+
+/** A list reachable by code: only link-visible lists, never private ones. */
+function listByCode(db: Db, code: unknown): ListRec {
+  const c = typeof code === 'string' ? code.trim().toUpperCase() : '';
+  const l = c ? db.lists.find((x) => x.shareCode === c) : undefined;
+  if (!l || l.visibility !== 'link' || !db.users[l.ownerId]) throw new ApiError('NOT_FOUND', 'That list was not found.');
+  return l;
+}
+
+/** Lists the user follows that still exist and are still link-visible, with their owners. */
+function followedLists(db: Db, u: UserRec): Array<{ l: ListRec; owner: UserRec }> {
+  const out: Array<{ l: ListRec; owner: UserRec }> = [];
+  for (const f of db.follows) {
+    if (f.userId !== u.id) continue;
+    const l = db.lists.find((x) => x.id === f.listId);
+    const owner = l && db.users[l.ownerId];
+    if (l && owner && l.visibility === 'link') out.push({ l, owner });
+  }
+  return out;
 }
 
 /**
@@ -443,9 +509,7 @@ export function createMockApi(): SantaApi {
     async getMe() {
       return read((db): Profile => {
         const u = authed(db);
-        const p: Profile = { id: u.id, name: u.name, email: u.email };
-        if (u.phone) p.phone = u.phone;
-        return p;
+        return profileOf(u);
       });
     },
     async updateMe(input) {
@@ -456,9 +520,13 @@ export function createMockApi(): SantaApi {
         if (phone.length > 30) throw bad('Phone number is too long.');
         if (phone) u.phone = phone;
         else delete u.phone;
-        const p: Profile = { id: u.id, name: u.name, email: u.email };
-        if (u.phone) p.phone = u.phone;
-        return p;
+        if (input.birthday !== undefined) {
+          const b = typeof input.birthday === 'string' ? input.birthday.trim() : '';
+          if (b && !validBirthday(b)) throw bad('Birthday must be a real date written MM-DD.');
+          if (b) u.birthday = b;
+          else delete u.birthday;
+        }
+        return profileOf(u);
       });
     },
 
@@ -1056,6 +1124,9 @@ export function createMockApi(): SantaApi {
         for (const pod of db.pods) pod.members = pod.members.filter((x) => x.userId !== u.id);
         db.reports = db.reports.filter((x) => x.reporter !== u.id && x.reported !== u.id);
         db.notices = db.notices.filter((n) => n.userId !== u.id);
+        const mine = new Set(db.lists.filter((l) => l.ownerId === u.id).map((l) => l.id));
+        db.lists = db.lists.filter((l) => l.ownerId !== u.id);
+        db.follows = db.follows.filter((f) => f.userId !== u.id && !mine.has(f.listId));
         delete db.users[u.id];
         writeKey(SESSION_KEY, null);
       });
@@ -1157,6 +1228,97 @@ export function createMockApi(): SantaApi {
         if (!rid) throw new ApiError('FORBIDDEN', 'You are not giving a gift in this group.');
         return { enabled: true, ideas: sampleIdeas(r.wishlists[rid] ?? [], r.group.budgetMin, r.group.budgetMax, r.group.currency), source: 'sample' };
       });
+    },
+
+    /* ----- phase A: personal wish lists, following, gift guides ----- */
+    async listMyWishlists() {
+      return read((db): PersonalWishlist[] => {
+        const u = authed(db);
+        return db.lists.filter((l) => l.ownerId === u.id).map(personalOf);
+      });
+    },
+    async saveMyWishlist(input) {
+      return write((db): PersonalWishlist => {
+        const u = authed(db);
+        const title = text(input.title, 'List title', 1, 80);
+        if (!WISH_THEMES.some((t) => t.id === input.theme)) throw bad('Unknown theme.');
+        if (input.visibility !== 'private' && input.visibility !== 'link') throw bad('Visibility must be private or link.');
+        if (!Array.isArray(input.items) || input.items.length > PERSONAL_LIST_MAX_ITEMS) throw bad(`A list holds at most ${PERSONAL_LIST_MAX_ITEMS} items.`);
+        const items = input.items.length ? cleanItems(input.items) : [];
+        const now = new Date().toISOString();
+        if (input.id) {
+          const l = db.lists.find((x) => x.id === input.id && x.ownerId === u.id);
+          if (!l) throw new ApiError('NOT_FOUND', 'List not found.');
+          Object.assign(l, { title, theme: input.theme as WishTheme, visibility: input.visibility as WishVisibility, items, updatedAt: now });
+          return personalOf(l);
+        }
+        let shareCode = newShareCode();
+        while (db.lists.some((x) => x.shareCode === shareCode)) shareCode = newShareCode();
+        const l: ListRec = { id: newId('l'), ownerId: u.id, title, theme: input.theme, visibility: input.visibility, shareCode, items, updatedAt: now };
+        db.lists.push(l);
+        return personalOf(l);
+      });
+    },
+    async deleteMyWishlist(id) {
+      write((db) => {
+        const u = authed(db);
+        const l = db.lists.find((x) => x.id === id && x.ownerId === u.id);
+        if (!l) throw new ApiError('NOT_FOUND', 'List not found.');
+        db.lists = db.lists.filter((x) => x !== l);
+        db.follows = db.follows.filter((f) => f.listId !== l.id);
+      });
+    },
+    async viewSharedWishlist(shareCode) {
+      return read((db): SharedWishlistView => sharedView(db, listByCode(db, shareCode), sessionUser(db)));
+    },
+    async followWishlist(shareCode) {
+      write((db) => {
+        const u = authed(db);
+        const l = listByCode(db, shareCode);
+        if (l.ownerId === u.id) throw bad('You cannot follow your own list.');
+        if (!db.follows.some((f) => f.userId === u.id && f.listId === l.id)) db.follows.push({ userId: u.id, listId: l.id, createdAt: new Date().toISOString() });
+      });
+    },
+    async unfollowWishlist(listId) {
+      write((db) => {
+        const u = authed(db);
+        db.follows = db.follows.filter((f) => !(f.userId === u.id && f.listId === listId));
+      });
+    },
+    async listFollowing() {
+      return read((db): FollowedWishlist[] => {
+        const u = authed(db);
+        return followedLists(db, u).map(({ l, owner }): FollowedWishlist => {
+          const out: FollowedWishlist = { id: l.id, ownerName: owner.name, title: l.title, theme: l.theme, itemCount: l.items.length, shareCode: l.shareCode };
+          if (owner.birthday) out.ownerBirthday = owner.birthday;
+          return out;
+        });
+      });
+    },
+    async getFollowedWishlist(listId) {
+      return read((db): SharedWishlistView => {
+        const u = authed(db);
+        const hit = followedLists(db, u).find(({ l }) => l.id === listId);
+        if (!hit) throw new ApiError('NOT_FOUND', 'You are not following that list.');
+        return sharedView(db, hit.l, u);
+      });
+    },
+    async upcomingBirthdays(withinDays = 30) {
+      return read((db): UpcomingBirthday[] => {
+        const u = authed(db);
+        if (typeof withinDays !== 'number' || !Number.isFinite(withinDays) || withinDays < 0) throw bad('withinDays must be zero or more.');
+        const now = new Date();
+        const best = new Map<string, UpcomingBirthday>();
+        for (const { l, owner } of followedLists(db, u)) {
+          if (!owner.birthday || !validBirthday(owner.birthday) || best.has(owner.id)) continue;
+          const daysAway = daysUntilBirthday(owner.birthday, now);
+          if (daysAway <= withinDays) best.set(owner.id, { ownerName: owner.name, birthday: owner.birthday, daysAway, listId: l.id });
+        }
+        return [...best.values()].sort((a, b) => a.daysAway - b.daysAway);
+      });
+    },
+    async getGiftGuides(): Promise<GiftGuide[]> {
+      return sampleGuides();
     },
   };
   return api;

@@ -11,6 +11,7 @@ import { blockUser, reportUser } from './services/safety';
 import { getMe, updateMe } from './services/profile';
 import { searchGroupProducts, searchProducts } from './services/products';
 import { getReveal, listNotices, markNoticeRead } from './services/reveal';
+import { createMyWishlist, deleteMyWishlist, followWishlist, getFollowed, getGiftGuides, listFollowing, listMyWishlists, unfollowWishlist, updateMyWishlist, upcomingBirthdays, viewShared, viewSharedPublic } from './services/personal';
 import { getWishlist, saveWishlist } from './services/wishlist';
 
 /** Routes for the `api` lambda. Does not import the draw or repair engines. */
@@ -22,4 +23,7 @@ export const API_IMPLEMENTATIONS: Record<string, Impl> = {
   getReceivedGift, confirmDelivery,
   // Release 3
   listMembers, getPreferences, savePreferences, closeGroup, startNextRound, muteThread, listPods, joinPod, leavePod, reportUser, blockUser, getIdeas,
+  // Phase A
+  listMyWishlists, createMyWishlist, updateMyWishlist, deleteMyWishlist, viewSharedPublic, viewShared, followWishlist, unfollowWishlist,
+  listFollowing, getFollowed, upcomingBirthdays, getGiftGuides,
 };

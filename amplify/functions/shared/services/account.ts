@@ -84,7 +84,9 @@ export async function deleteAccount(deps: Deps, req: Request) {
   }
   // The profile and anything else under USER#: pod markers, nothing more. Rate counters expire on their own.
   const own = await deps.store.query(userPk(userId));
-  await deleteAll(deps, own);
+  // Phase A: free the share codes of the person's personal lists, so their links stop working at once.
+  const shares = own.filter((i) => i.SK.startsWith('WISHLIST#') && typeof i.shareCode === 'string').map((i) => ({ PK: `SHARE#${String(i.shareCode)}`, SK: 'META' }));
+  await deleteAll(deps, [...own, ...shares]);
   deps.log('info', 'account.deleted', { groups: memberships.length });
   return { body: { ok: true } };
 }

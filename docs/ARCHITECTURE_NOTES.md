@@ -77,6 +77,14 @@ I have not put prices here because they change. Check current pricing for each i
 
 **Reminders.** Wishlist reminder (day before the deadline, only to people who have not finished), draw day, and exchange. The contract has no exchange date, so the exchange reminder goes out 7 days after the draw date. This is an assumption; add an exchange date to the group if you want it exact.
 
+## Phase A: personal wish lists, following, birthdays, guides
+
+Items in the one table: `USER#id / WISHLIST#listId` (list with up to 50 items embedded, max 20 lists), `SHARE#code / META` (`{ownerId, listId}`, created with the list in one transaction by conditional put, so a code is unique; retried on collision), `USER#id / FOLLOW#listId` (max 100). No new GSI. Ownership is structural: personal-list keys are built from the caller's id, so another person's list id is NOT_FOUND. A private list, an unknown code and a deleted list all return the same NOT_FOUND.
+
+Public view: `GET /v1/shared/{code}` has no authorizer and a strict throttle (3/s, burst 6); it never reads identity, so `following` is always false. Signed-in clients call `GET /v1/me/shared/{code}` (same body, `following` computed); the client should try the anonymous route first and use the authed one when signed in. The body has owner display name, list id, title, theme, items, share code and nothing else. Followers see the owner's birthday (`ownerBirthday`) only in their following list.
+
+Birthdays are `MM-DD` on the profile (`PUT /v1/me`; absent keeps it, null or empty clears it). Days are counted from the UTC date; a 02-29 birthday is kept on 02-28 in non-leap years. Guides are static sample data (`sample: true`), sign-in required. Account deletion removes the person's lists and share codes; follows by others to a deleted or private list are skipped.
+
 ## Choices that differ from the SDD, and why
 
 - The two Lambdas are built with CDK `NodejsFunction` (esbuild) inside the Amplify stack, not with `defineFunction`. Amplify function stacks and the custom stack would otherwise depend on each other in a circle (the API needs the function ARN, the function needs the table name and key). Bundling still uses esbuild at synth time.
@@ -96,6 +104,8 @@ I have not put prices here because they change. Check current pricing for each i
 - Outputs for the web app: API URL, user pool id and client id, written to `amplify_outputs.json` under `custom` and as CloudFormation outputs.
 
 ## Not verified (no AWS credentials here)
+
+Phase A: the no-authorizer route and its throttle in a real API Gateway; client use of the two shared routes (only the backend was built).
 
 Release 3, all of it:
 - That EventBridge Scheduler accepts the schedules as built (`at(...)` in `Asia/Kolkata`, delete after run, retry policy, dead-letter queue) and that the Scheduler role can start `jobs`. The tests use a recording fake. Check the first schedule in the console after creating a group.

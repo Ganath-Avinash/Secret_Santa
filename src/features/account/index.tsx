@@ -4,11 +4,17 @@ import { useNavigate } from 'react-router-dom';
 import { useApi, useSession } from '../../app/session';
 import { Button, Card, Field, Loading, Notice, Page } from '../../components';
 import type { Profile } from '../../domain/types';
+import { Select } from '../lists/shared';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const pad = (n: number) => String(n).padStart(2, '0');
 
 function ProfileForm({ profile }: { profile: Profile }) {
   const api = useApi();
   const [name, setName] = useState(profile.name);
   const [phone, setPhone] = useState(profile.phone ?? '');
+  const [month, setMonth] = useState(profile.birthday?.split('-')[0] ?? '');
+  const [day, setDay] = useState(profile.birthday?.split('-')[1] ?? '');
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
@@ -20,9 +26,10 @@ function ProfileForm({ profile }: { profile: Profile }) {
     setError('');
     if (!name.trim()) { setNameError('Enter your name.'); return; }
     setNameError('');
+    if (!!month !== !!day) { setError('Choose both a month and a day for your birthday, or leave both empty.'); return; }
     setBusy(true);
     try {
-      const p = await api.updateMe({ name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}) });
+      const p = await api.updateMe({ name: name.trim(), ...(phone.trim() ? { phone: phone.trim() } : {}), ...(month && day ? { birthday: `${month}-${day}` } : {}) });
       setName(p.name);
       setPhone(p.phone ?? '');
       setSaved(true);
@@ -40,6 +47,20 @@ function ProfileForm({ profile }: { profile: Profile }) {
         <Field label="Name" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" error={nameError} />
         <Field label="Email" value={profile.email} readOnly hint="Your email is how you sign in. It cannot be changed here." />
         <Field label="Phone (optional)" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" />
+        <fieldset className="space-y-2">
+          <legend className="text-[15px] font-medium">Birthday (optional)</legend>
+          <p className="text-[14px] text-muted">People who follow your lists can see when it is coming up. We never ask for the year.</p>
+          <div className="grid grid-cols-2 gap-4">
+            <Select label="Month" value={month} onChange={(e) => setMonth(e.target.value)}>
+              <option value="">Month</option>
+              {MONTHS.map((m, i) => <option key={m} value={pad(i + 1)}>{m}</option>)}
+            </Select>
+            <Select label="Day" value={day} onChange={(e) => setDay(e.target.value)}>
+              <option value="">Day</option>
+              {Array.from({ length: 31 }, (_, i) => <option key={i} value={pad(i + 1)}>{i + 1}</option>)}
+            </Select>
+          </div>
+        </fieldset>
         {error && <Notice tone="error">{error}</Notice>}
         {saved && <Notice tone="ok">Saved</Notice>}
         <Button type="submit" busy={busy}>Save profile</Button>

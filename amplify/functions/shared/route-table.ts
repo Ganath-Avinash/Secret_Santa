@@ -11,11 +11,11 @@ export interface RouteDef {
   /** API Gateway path syntax, e.g. /v1/groups/{id}. */
   path: string;
   target: Target;
-  /** False only for the public invite preview. */
+  /** False only for the public routes (invite preview, shared wish list view). */
   auth: boolean;
   /** Stricter throttle for this route (requests per second, burst). Default throttle applies otherwise. */
   throttle?: { rate: number; burst: number };
-  release: 'R1' | 'R2' | 'R3';
+  release: 'R1' | 'R2' | 'R3' | 'A';
 }
 
 export const API_BASE = '/v1';
@@ -74,6 +74,21 @@ export const ROUTES: readonly RouteDef[] = [
   { name: 'reportUser', method: 'POST', path: `${g}/report-user`, target: 'api', auth: true, throttle: { rate: 2, burst: 5 }, release: 'R3' },
   { name: 'blockUser', method: 'POST', path: `${g}/block-user`, target: 'api', auth: true, throttle: { rate: 2, burst: 5 }, release: 'R3' },
   { name: 'getIdeas', method: 'GET', path: `${g}/ideas`, target: 'api', auth: true, throttle: { rate: 2, burst: 5 }, release: 'R3' },
+  // Phase A. The public shared view has no authorizer (a JWT is not even read there, so `following` is always false);
+  // signed-in clients use /v1/me/shared/{code}, which answers the same body with `following` computed.
+  { name: 'listMyWishlists', method: 'GET', path: '/v1/me/wishlists', target: 'api', auth: true, release: 'A' },
+  { name: 'createMyWishlist', method: 'POST', path: '/v1/me/wishlists', target: 'api', auth: true, release: 'A' },
+  { name: 'updateMyWishlist', method: 'PUT', path: '/v1/me/wishlists/{id}', target: 'api', auth: true, release: 'A' },
+  { name: 'deleteMyWishlist', method: 'DELETE', path: '/v1/me/wishlists/{id}', target: 'api', auth: true, release: 'A' },
+  { name: 'viewSharedPublic', method: 'GET', path: '/v1/shared/{code}', target: 'api', auth: false, throttle: { rate: 3, burst: 6 }, release: 'A' },
+  { name: 'viewShared', method: 'GET', path: '/v1/me/shared/{code}', target: 'api', auth: true, throttle: { rate: 10, burst: 20 }, release: 'A' },
+  // One path parameter name per position ({ref}): a share code for POST, a list id for GET and DELETE.
+  { name: 'followWishlist', method: 'POST', path: '/v1/me/following/{ref}', target: 'api', auth: true, throttle: { rate: 5, burst: 10 }, release: 'A' },
+  { name: 'unfollowWishlist', method: 'DELETE', path: '/v1/me/following/{ref}', target: 'api', auth: true, release: 'A' },
+  { name: 'listFollowing', method: 'GET', path: '/v1/me/following', target: 'api', auth: true, release: 'A' },
+  { name: 'getFollowed', method: 'GET', path: '/v1/me/following/{ref}', target: 'api', auth: true, release: 'A' },
+  { name: 'upcomingBirthdays', method: 'GET', path: '/v1/me/birthdays', target: 'api', auth: true, release: 'A' },
+  { name: 'getGiftGuides', method: 'GET', path: '/v1/guides', target: 'api', auth: true, release: 'A' },
 ];
 
 /** Routes that must never return anything about who draws whom, except the caller's own receiver on `getReveal`. */
