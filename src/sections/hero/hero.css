@@ -24,5 +24,5 @@
 @media (min-width: 768px) { .nav-surface ul.nav-surface { background: transparent; } }
 
 /* Night legibility: the aurora can be bright behind text, so add a scrim and an outline that fade in with --night. */
-.hero-copy { width: fit-content; padding: 0.5rem 0.75rem; margin-left: -0.75rem; border-radius: var(--radius); background: rgb(var(--night-top) / calc(var(--night) * 0.72)); }
+.hero-copy { width: fit-content; padding: 0.5rem 0.75rem; margin-left: -0.75rem; border-radius: var(--radius); background: rgb(var(--night-top) / calc(var(--night) * 0.84)); }
 .hero-title { text-shadow: 0 3px 0 rgb(var(--night-top) / calc(var(--night) * 0.85)); }

@@ -22,6 +22,7 @@ export default function CanvasStage() {
     const c = new StageController(canvas, wrap);
     c.setPaused(pausedRef.current);
     ctrlRef.current = c;
+    if (import.meta.env.DEV) (window as unknown as { __stageStats?: unknown }).__stageStats = c.stats;
     return () => {
       c.destroy();
       ctrlRef.current = null;
