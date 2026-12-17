@@ -1,0 +1,35 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design tokens. apple.com-style: white space, system fonts, one accent. Components use tokens only. */
+:root {
+  --bg: 255 255 255;
+  --surface: 245 245 247;
+  --text: 29 29 31;
+  --muted: 110 110 115;
+  --border: 210 210 215;
+  --accent: 0 113 227;
+  --accent-ink: 255 255 255;
+  --danger: 191 31 38;
+  --ok: 24 128 56;
+  --focus: 0 113 227;
+  color-scheme: light;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: rgb(var(--bg));
+  color: rgb(var(--text));
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif;
+  font-size: 17px;
+  line-height: 1.47;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, h3 { letter-spacing: -0.022em; line-height: 1.1; font-weight: 600; margin: 0; }
+:focus-visible { outline: 3px solid rgb(var(--focus) / 0.6); outline-offset: 2px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+.skip-link { position: absolute; left: -999px; top: 8px; background: rgb(var(--text)); color: rgb(var(--bg)); padding: 8px 14px; border-radius: 8px; z-index: 50; }
+.skip-link:focus { left: 8px; }
