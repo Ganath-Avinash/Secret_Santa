@@ -22,7 +22,7 @@ export default function Hero() {
           <h1 id="hero-title" className="display hero-title hero-reveal" data-snow-cap style={r(1)}>
             Secret Santa,<br />Sorted.
           </h1>
-          <p className="hero-reveal mt-6 max-w-[34rem]" style={r(2)}>
+          <p className="hero-reveal hero-copy mt-6 max-w-[34rem]" style={r(2)}>
             Draw names in private. Nobody sees who drew whom, not even the organizer. If someone drops out, only the
             cards that need to change do, and nobody is told why.
           </p>
