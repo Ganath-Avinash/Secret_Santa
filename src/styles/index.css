@@ -1,0 +1,61 @@
+@import '@fontsource-variable/archivo/wdth.css';
+@import '@fontsource-variable/figtree';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import './tokens.css';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    font-family: theme('fontFamily.body');
+    font-size: var(--fs-body);
+    line-height: 1.6;
+    color: rgb(var(--text));
+    background: rgb(var(--sky-bottom));
+  }
+  :focus-visible { outline: 3px solid rgb(var(--accent)); outline-offset: 3px; border-radius: 2px; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
+}
+
+@layer components {
+  .wrap { max-width: var(--maxw); margin-inline: auto; padding-inline: clamp(1rem, 4vw, 2.5rem); }
+  .section { padding-block: var(--space-section); }
+  .label { font-family: theme('fontFamily.mono'); font-size: var(--fs-label); letter-spacing: 0.04em; }
+  .display {
+    font-family: theme('fontFamily.display');
+    font-weight: 900;
+    font-stretch: 125%;
+    font-size: var(--fs-display);
+    line-height: 0.92;
+    letter-spacing: -0.02em;
+    color: rgb(var(--text));
+  }
+  .skip-link {
+    position: absolute; left: 1rem; top: -4rem; z-index: 100;
+    background: rgb(var(--ink)); color: rgb(var(--snow));
+    padding: 0.75rem 1rem; border-radius: var(--radius);
+  }
+  .skip-link:focus { top: 1rem; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  /* Static fallback sky + pixel snow. Phase 2 canvas paints over this. */
+  .sky { background: linear-gradient(to bottom, rgb(var(--sky-top)), rgb(var(--sky-bottom))); }
+  .pixel-snow {
+    image-rendering: pixelated;
+    background-image:
+      linear-gradient(#fff, #fff), linear-gradient(#fff, #fff), linear-gradient(#fff, #fff),
+      linear-gradient(#fff, #fff), linear-gradient(#fff, #fff), linear-gradient(#fff, #fff);
+    background-repeat: no-repeat;
+    background-size: 4px 4px, 4px 4px, 8px 8px, 4px 4px, 8px 8px, 4px 4px;
+    background-position: 8% 12%, 31% 38%, 56% 18%, 74% 52%, 90% 30%, 18% 72%;
+  }
+}
