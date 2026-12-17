@@ -37,7 +37,15 @@ export interface Group {
   podId?: string;
   /** Set when this group is a new round of an earlier group (FR-2.10). */
   previousGroupId?: string;
+  /** Default 'secret-santa'. 'white-elephant' is an in-person swap game: no private matches, a turn order instead (phase B). */
+  exchangeType?: ExchangeType;
+  /** Organiser choice: once the exchange is DELIVERED or CLOSED, members can see who their Santa was. */
+  revealAfterExchange?: boolean;
+  /** White elephant only: how many times one gift can be stolen. */
+  stealLimit?: number;
 }
+
+export type ExchangeType = 'secret-santa' | 'white-elephant';
 
 export type MatchMode = 'random' | 'choose';
 
@@ -313,3 +321,57 @@ export interface GiftGuide {
 }
 
 export const PERSONAL_LIST_MAX_ITEMS = 50;
+
+
+/* ---------- Phase B: exchange types, activity feed, reveal after the exchange ---------- */
+
+export type ActivityKind = 'joined' | 'wishlist_ready' | 'draw_done' | 'turn_order_set' | 'announcement' | 'group_closed';
+
+export interface ActivityItem {
+  id: string;
+  at: string;
+  kind: ActivityKind;
+  /** Plain text. Never mentions matches. Joins and wishlist updates may name the member. */
+  text: string;
+}
+
+export interface TurnOrderEntry {
+  position: number;
+  userId: UserId;
+  displayName: string;
+}
+
+export interface TurnOrder {
+  set: boolean;
+  order: TurnOrderEntry[];
+  myPosition?: number;
+  stealLimit: number;
+}
+
+export interface SantaReveal {
+  /** Null until the exchange is over, or when the organiser did not allow it. */
+  santaName: string | null;
+}
+
+/** Wording per occasion (FR-11.1, 11.2). Screens use these instead of hard-coded "Secret Santa". */
+export interface OccasionPreset {
+  id: string;
+  label: string;
+  /** What the person who gives is called, e.g. "Secret Santa". */
+  giver: string;
+  /** Short name for the whole exchange, e.g. "Secret Santa". */
+  exchange: string;
+  emoji: string;
+}
+export const OCCASION_PRESETS: OccasionPreset[] = [
+  { id: 'christmas', label: 'Christmas', giver: 'Secret Santa', exchange: 'Secret Santa', emoji: '🎄' },
+  { id: 'diwali', label: 'Diwali', giver: 'Secret Friend', exchange: 'Diwali gift swap', emoji: '🪔' },
+  { id: 'eid', label: 'Eid', giver: 'Secret Eidi', exchange: 'Secret Eidi', emoji: '🌙' },
+  { id: 'hanukkah', label: 'Hanukkah', giver: 'Hanukkah Harry', exchange: 'Hanukkah Harry', emoji: '🕎' },
+  { id: 'valentine', label: "Valentine's", giver: 'Secret Admirer', exchange: 'Secret Valentine', emoji: '💝' },
+  { id: 'birthday', label: 'Birthday', giver: 'Secret Friend', exchange: 'Birthday gift swap', emoji: '🎂' },
+  { id: 'custom', label: 'Other', giver: 'Secret Friend', exchange: 'Gift exchange', emoji: '🎁' },
+];
+export function occasionPreset(id?: string): OccasionPreset {
+  return OCCASION_PRESETS.find((o) => o.id === (id ?? 'christmas')) ?? OCCASION_PRESETS[0]!;
+}
