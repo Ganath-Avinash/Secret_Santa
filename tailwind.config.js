@@ -4,6 +4,14 @@ export default {
   theme: {
     extend: {
       colors: {
+        bg: 'rgb(var(--bg) / <alpha-value>)',
+        surface: 'rgb(var(--surface) / <alpha-value>)',
+        fg: 'rgb(var(--text) / <alpha-value>)',
+        muted: 'rgb(var(--muted) / <alpha-value>)',
+        line: 'rgb(var(--border) / <alpha-value>)',
+        danger: 'rgb(var(--danger) / <alpha-value>)',
+        ok: 'rgb(var(--ok) / <alpha-value>)',
+        'accent-ink': 'rgb(var(--accent-ink) / <alpha-value>)',
         ink: 'rgb(var(--ink) / <alpha-value>)',
         snow: 'rgb(var(--snow) / <alpha-value>)',
         accent: 'rgb(var(--accent) / <alpha-value>)',

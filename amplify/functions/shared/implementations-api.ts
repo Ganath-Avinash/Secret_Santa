@@ -1,0 +1,18 @@
+import type { Impl } from './router';
+import { createGroup, getDashboard, getGroup, inviteMembers, joinByCode, listGroups, previewInvite, setOffLimits, updateGroup } from './services/groups';
+import { cancelOrder, confirmDelivery, getGift, getReceivedGift, savePurchase, saveProof } from './services/gifts';
+import { getMyMembership, leaveGroup, saveMembership } from './services/members';
+import { listMessages, reportMessage, sendMessage, sendNudge, thankYou } from './services/messages';
+import { getMe, updateMe } from './services/profile';
+import { searchGroupProducts, searchProducts } from './services/products';
+import { getReveal, listNotices, markNoticeRead } from './services/reveal';
+import { getWishlist, saveWishlist } from './services/wishlist';
+
+/** Routes for the `api` lambda. Does not import the draw or repair engines. */
+export const API_IMPLEMENTATIONS: Record<string, Impl> = {
+  getMe, updateMe, createGroup, listGroups, getGroup, updateGroup, inviteMembers, joinByCode, previewInvite,
+  saveMembership, getMyMembership, leaveGroup, setOffLimits, getDashboard, getWishlist, saveWishlist,
+  searchProducts, searchGroupProducts, getReveal, listNotices, markNoticeRead,
+  listMessages, sendMessage, reportMessage, sendNudge, thankYou, getGift, savePurchase, saveProof, cancelOrder,
+  getReceivedGift, confirmDelivery,
+};
