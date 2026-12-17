@@ -168,7 +168,8 @@ export function WeatherProvider({ children }: { children: ReactNode }) {
   }, [dir, reduced, view.paused, sync]);
 
   const setWeather = useCallback((id: WeatherId) => {
-    dir.setWeather(id, reduced);
+    // Paused or reduced motion: the loop is stopped, so apply the pick instantly (it is a direct user action).
+    dir.setWeather(id, reduced || dir.paused);
     applyRef.current();
   }, [dir, reduced]);
 
