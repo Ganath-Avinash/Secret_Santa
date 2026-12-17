@@ -1,6 +1,6 @@
 import type { NoticeKind } from '../../../../src/domain/types';
 import { conflict, forbidden, HttpError, notFound } from '../errors';
-import { groupPk, keyOf, ratePk, SK } from '../keys';
+import { groupPk, keyOf, PREFIX, ratePk, SK } from '../keys';
 import { asItem, type MemberItem, type MetaItem } from '../model';
 import { cond, type Deps, type Item } from '../ports';
 
@@ -68,6 +68,15 @@ export const NOTICE_TEXT: Record<Exclude<NoticeKind, 'ORDER_CANCELLED' | 'THANK_
   WISHLIST_CHANGED: 'Your receiver changed their wishlist.',
   NUDGE: 'Your Secret Santa nudged you: check that your wishlist has everything you want.',
   INVITED: 'You are invited to a group.',
+  REMINDER: 'A reminder from your group. Open the app to see what is next.',
+  POD_READY: 'Your pod has enough people to start. Add your wishlist before the deadline; the draw runs automatically after it.',
+};
+
+/** Reminder wording. No names, no giver information (FR-7.2, FR-8.3). */
+export const REMINDER_TEXT: Record<'wishlist' | 'draw_day' | 'exchange', string> = {
+  wishlist: 'Reminder: the wishlist deadline is tomorrow. Make sure your wishlist has at least 3 items.',
+  draw_day: 'Reminder: the draw happens today. You will get a notice when it is done.',
+  exchange: 'Reminder: gift exchange time. Check your gift status in the app.',
 };
 
 export function noticeItem(deps: Deps, groupId: string, userId: string, kind: NoticeKind, text: string): Item {
@@ -106,3 +115,27 @@ export const needState = (meta: MetaItem, allowed: readonly string[], message: s
 };
 
 export const byKeyAsc = (a: Item, b: Item) => (a.SK < b.SK ? -1 : a.SK > b.SK ? 1 : 0);
+
+/**
+ * Every off-limits pair of a group: the organiser's list (BLOCK#) plus blocks that members made on each other (UBLOCK#, FR-10.5).
+ * Member blocks are stored apart so the organiser dashboard never shows who blocked whom.
+ */
+export async function loadOffLimits(deps: Deps, groupId: string): Promise<Array<[string, string]>> {
+  const [org, mine] = await Promise.all([
+    queryPrefix(deps, groupId, PREFIX.block, ['a', 'b']),
+    queryPrefix(deps, groupId, PREFIX.ublock, ['a', 'b']),
+  ]);
+  return [...org, ...mine].map((b) => [String(b.a), String(b.b)] as [string, string]);
+}
+
+/** Runs a side effect (email, schedule) that must never fail the request. Logs the event name and error name only. */
+export async function bestEffort(deps: Deps, event: string, fn: () => Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+  } catch (e) {
+    deps.log('warn', event, { error: e instanceof Error ? e.name : 'unknown' });
+  }
+}
+
+export const dateOf = (iso: string): string => iso.slice(0, 10);
+export const addDays = (date: string, days: number): string => new Date(Date.parse(`${date.slice(0, 10)}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);

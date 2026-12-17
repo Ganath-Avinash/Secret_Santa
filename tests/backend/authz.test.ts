@@ -54,7 +54,7 @@ describe('authorisation (FORBIDDEN)', () => {
   it('a stranger cannot touch any group route; the answer does not reveal whether the group exists', async () => {
     const w = new World(64);
     const { id } = await w.group(4);
-    const groupRoutes = ROUTES.filter((r) => r.path.includes('{id}'));
+    const groupRoutes = ROUTES.filter((r) => r.path.startsWith('/v1/groups/{id}'));
     expect(groupRoutes.length).toBeGreaterThan(20);
     for (const r of groupRoutes) {
       const real = await w.req('stranger', r.method, sample(r.path, { id, userId: 'u1', noticeId: 'n1', messageId: 'm1' }), {});
@@ -75,6 +75,9 @@ describe('authorisation (FORBIDDEN)', () => {
       ['GET', `/v1/groups/${id}/dashboard`],
       ['POST', `/v1/groups/${id}/draw`],
       ['POST', `/v1/groups/${id}/members/u2/out`],
+      ['POST', `/v1/groups/${id}/close`],
+      ['POST', `/v1/groups/${id}/next-round`],
+      ['POST', `/v1/groups/${id}/messages/some-thread/mute`],
     ];
     for (const [m, p, b] of organiserOnly) {
       const r = await w.req('u1', m, p, b);

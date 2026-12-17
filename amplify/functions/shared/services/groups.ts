@@ -1,5 +1,5 @@
 import type {
-  Dashboard, DashboardMember, GiftStatus, Group, GroupDetail, GroupSummary, GroupState, MemberStatus,
+  Dashboard, DashboardMember, GiftStatus, Group, GroupDetail, GroupMemberLite, GroupSummary, GroupState, MatchMode, MemberStatus,
 } from '../../../../src/domain/types';
 import { conflict, ConditionFailedError, forbidden, invalid, notFound } from '../errors';
 import { groupPk, invitePk, keyOf, PREFIX, SK, userPk } from '../keys';
@@ -7,8 +7,9 @@ import { INVITE_TTL_DAYS, MAX_INVITE_EMAILS, MAX_MEMBERS, MAX_OFF_LIMITS, PRE_DR
 import { asItem, isDrawnState, isPreDraw, toGroup, type MemberItem, type MetaItem } from '../model';
 import { cond, type Deps, type Item, type Request, type WriteOp } from '../ports';
 import * as v from '../validate';
-import { consumeRate, queryPrefix, requireMember, requireOrganiser } from './common';
+import { bestEffort, consumeRate, queryPrefix, requireMember, requireOrganiser } from './common';
 import { displayNameFor } from './profile';
+import { syncSchedules } from './schedule';
 
 const num = (x: unknown) => (typeof x === 'number' ? x : 0);
 
@@ -30,6 +31,7 @@ export async function createGroup(deps: Deps, req: Request) {
   const organiserParticipates = o.organiserParticipates === undefined ? true : v.bool(o.organiserParticipates, 'organiserParticipates');
   const occasion = v.text(o.occasion, 'occasion', { max: 40, optional: true }) ?? 'Christmas';
   const offLimits = o.offLimits === undefined ? [] : v.pairs(o.offLimits, MAX_OFF_LIMITS);
+  const matchMode = (o.matchMode === undefined ? 'random' : v.oneOf(o.matchMode, ['random', 'choose'] as const, 'matchMode')) satisfies MatchMode;
 
   const displayName = await displayNameFor(deps, req);
   const id = deps.newId();
@@ -40,7 +42,7 @@ export async function createGroup(deps: Deps, req: Request) {
     const inviteCode = deps.inviteCode();
     const meta: MetaItem = {
       PK: groupPk(id), SK: SK.meta, id, name, budgetMin, budgetMax, currency, wishlistDeadline, drawDate,
-      state: 'DRAFT', organiserId: req.userId, allowReciprocal, occasion, inviteCode, version: 1, createdAt: now,
+      state: 'DRAFT', organiserId: req.userId, allowReciprocal, occasion, inviteCode, version: 1, createdAt: now, matchMode,
     };
     const member: MemberItem = {
       PK: groupPk(id), SK: SK.member(req.userId), GSI1PK: userPk(req.userId), GSI1SK: groupPk(id),
@@ -59,6 +61,7 @@ export async function createGroup(deps: Deps, req: Request) {
     ];
     try {
       await deps.store.transact(ops);
+      await syncSchedules(deps, meta);
       return { status: 201, body: toGroup(meta, true) };
     } catch (e) {
       if (!(e instanceof ConditionFailedError)) throw e;
@@ -157,13 +160,16 @@ export async function updateGroup(deps: Deps, req: Request) {
     if (e instanceof ConditionFailedError) throw conflict('The group changed while you were editing. Reload and try again.');
     throw e;
   }
-  return { body: toGroup({ ...merged, version: meta.version + 1 }, true) };
+  const updated = { ...merged, version: meta.version + 1 } as MetaItem;
+  // SDD 6.5: editing a date moves the schedules.
+  if (set.drawDate !== undefined || set.wishlistDeadline !== undefined) await syncSchedules(deps, updated);
+  return { body: toGroup(updated, true) };
 }
 
 export async function inviteMembers(deps: Deps, req: Request) {
   const groupId = v.idParam(req.params.id);
   const { meta } = await requireOrganiser(deps, groupId, req.userId);
-  v.emails(v.asObject(req.body).emails, MAX_INVITE_EMAILS);
+  const emails = v.emails(v.asObject(req.body).emails, MAX_INVITE_EMAILS);
   if (meta.state === 'CLOSED' || isDrawnState(meta.state)) throw conflict('Invitations are closed for this group.');
   if (meta.state === 'DRAFT') {
     try {
@@ -177,7 +183,10 @@ export async function inviteMembers(deps: Deps, req: Request) {
     }
   }
   const base = (deps.appBaseUrl ?? '').replace(/\/+$/, '');
-  return { body: { inviteCode: meta.inviteCode, link: `${base}/join/${meta.inviteCode}` } };
+  const link = `${base}/join/${meta.inviteCode}`;
+  // FR-7.1: the invitation email. It holds the link and nothing else (no names).
+  await bestEffort(deps, 'mail.enqueue_failed', () => deps.mail.enqueue({ template: 'invite', groupId, emails, link }));
+  return { body: { inviteCode: meta.inviteCode, link } };
 }
 
 async function resolveInvite(deps: Deps, rawCode: unknown): Promise<MetaItem> {
@@ -252,11 +261,12 @@ export async function setOffLimits(deps: Deps, req: Request) {
 export async function getDashboard(deps: Deps, req: Request) {
   const groupId = v.idParam(req.params.id);
   const { meta } = await requireOrganiser(deps, groupId, req.userId);
-  const [members, wishes, blocks, buys] = await Promise.all([
+  const [members, wishes, blocks, buys, threads] = await Promise.all([
     queryPrefix(deps, groupId, PREFIX.member, ['userId', 'displayName', 'status', 'participates']),
     queryPrefix(deps, groupId, PREFIX.wish, ['SK']),
     queryPrefix(deps, groupId, PREFIX.block, ['a', 'b']),
     queryPrefix(deps, groupId, PREFIX.buy, ['SK', 'status']),
+    queryPrefix(deps, groupId, PREFIX.thread, ['reports', 'muted']),
   ]);
   const counts = new Map<string, number>();
   for (const w of wishes) {
@@ -285,6 +295,22 @@ export async function getDashboard(deps: Deps, req: Request) {
     members: list,
     drawn,
     offLimits: blocks.map((b) => [String(b.a), String(b.b)] as [string, string]),
+    // FR-8.4: an id, a count and a flag. No message text, no names.
+    reportedThreads: threads
+      .filter((t) => typeof t.reports === 'number' && t.reports > 0)
+      .map((t) => ({ threadId: t.SK.slice(PREFIX.thread.length), reports: t.reports as number, muted: t.muted === true })),
   };
   return { body: dashboard };
+}
+
+/** Names of the people in a group the caller belongs to, for off-limits, wishes and reports. Nothing else about them. */
+export async function listMembers(deps: Deps, req: Request) {
+  const groupId = v.idParam(req.params.id);
+  await requireMember(deps, groupId, req.userId);
+  const items = await queryPrefix(deps, groupId, PREFIX.member, ['userId', 'displayName', 'status', 'participates']);
+  const out: GroupMemberLite[] = items
+    .filter((m) => m.status !== 'out' && m.participates !== false)
+    .map((m) => ({ userId: String(m.userId), displayName: String(m.displayName) }))
+    .sort((a, b) => a.displayName.localeCompare(b.displayName));
+  return { body: out };
 }

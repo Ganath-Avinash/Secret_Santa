@@ -2,7 +2,7 @@ import type { CancelInput, GiftStatus, GiftView, PurchaseInput, ReceivedGiftView
 import { LIMITS } from '../../../../src/domain/types';
 import { conflict, ConditionFailedError, invalid } from '../errors';
 import { sanitizeProofDataUrl } from '../image';
-import { groupPk, keyOf, PREFIX, SK } from '../keys';
+import { cleanupPk, groupPk, keyOf, PREFIX, SK } from '../keys';
 import { asItem, isDrawnState, type GetsFromItem, type GivesItem } from '../model';
 import { cond, type Deps, type Item, type Request } from '../ports';
 import * as v from '../validate';
@@ -78,7 +78,11 @@ export async function savePurchase(deps: Deps, req: Request) {
 
 /** Stored for 30 days (SDD changes for 0.3); the table's TTL attribute removes it. */
 async function storeProof(deps: Deps, groupId: string, giverId: string, proof: string): Promise<void> {
-  await deps.store.put({ ...proofKey(groupId, giverId), data: proof, ttl: Math.floor(deps.now().getTime() / 1000) + 30 * 86_400 });
+  const expires = Math.floor(deps.now().getTime() / 1000) + 30 * 86_400;
+  await deps.store.put({ ...proofKey(groupId, giverId), data: proof, ttl: expires });
+  // The daily job reads this day bucket and deletes the proof if DynamoDB's own expiry (which can lag by up to two days) has not yet.
+  const day = new Date(expires * 1000).toISOString().slice(0, 10);
+  await deps.store.put({ ...keyOf(cleanupPk(day), `PROOF#${groupId}#${giverId}`), kind: 'proof', groupId, giverId, ttl: expires + 14 * 86_400 });
 }
 
 /** FR-9.2: the proof can also arrive on its own, after the purchase is saved. Metadata is removed first. */

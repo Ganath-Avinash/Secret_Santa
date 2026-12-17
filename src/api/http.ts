@@ -6,7 +6,7 @@
  */
 import type {
   CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupSummary, GiftView, MembershipInput, MessageItem, Notice,
-  Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem, WishlistSaveResult, ApiErrorCode,
+  BudgetBand, GiftIdeas, GroupMemberLite, PodSummary, Preferences, Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem, WishlistSaveResult, ApiErrorCode,
 } from '../domain/types';
 import { ApiError } from '../domain/types';
 import type { SantaApi, Session } from './contract';
@@ -325,5 +325,35 @@ export function createHttpApi(): SantaApi {
     async confirmDelivery(id) {
       await call('POST', `${g(id)}/gift/received/confirm`);
     },
+
+    /* ----- release 3 ----- */
+    listMembers: (id) => call<GroupMemberLite[]>('GET', `${g(id)}/members`),
+    getPreferences: (id) => call<Preferences>('GET', `${g(id)}/preferences`),
+    async savePreferences(id, prefs) {
+      await call('PUT', `${g(id)}/preferences`, { body: prefs });
+    },
+    async closeGroup(id) {
+      await call('POST', `${g(id)}/close`);
+    },
+    startNextRound: (id) => call<{ groupId: GroupId }>('POST', `${g(id)}/next-round`),
+    async muteThread(id, threadId) {
+      await call('POST', `${g(id)}/messages/${encodeURIComponent(threadId)}/mute`);
+    },
+    async deleteAccount() {
+      await call('DELETE', '/me');
+      saveTokens(null);
+    },
+    listPods: (filter?: { band?: BudgetBand }) => call<PodSummary[]>('GET', '/pods', { query: { band: filter?.band } }),
+    joinPod: (podId, input) => call<{ podId: string; groupId?: GroupId }>('POST', `/pods/${encodeURIComponent(podId)}/join`, { body: input }),
+    async leavePod(podId) {
+      await call('DELETE', `/pods/${encodeURIComponent(podId)}/membership`);
+    },
+    async reportMember(id, userId, reason) {
+      await call('POST', `${g(id)}/report-user`, { body: { userId, reason } });
+    },
+    async blockMember(id, userId) {
+      await call('POST', `${g(id)}/block-user`, { body: { userId } });
+    },
+    getGiftIdeas: (id) => call<GiftIdeas>('GET', `${g(id)}/ideas`),
   };
 }

@@ -1,4 +1,4 @@
-import type { Group, GroupState, MemberStatus, Role } from '../../../src/domain/types';
+import type { Group, GroupState, MatchMode, MemberStatus, Role } from '../../../src/domain/types';
 import { DRAWN_STATES, PRE_DRAW_STATES } from './limits';
 import type { Item } from './ports';
 
@@ -19,6 +19,11 @@ export interface MetaItem extends Item {
   notes?: string;
   drawnAt?: string;
   createdAt: string;
+  matchMode?: MatchMode;
+  /** Set when the group came from a public pod. The pod id is also the group id. */
+  podId?: string;
+  previousGroupId?: string;
+  closedAt?: string;
 }
 
 export interface MemberItem extends Item {
@@ -66,6 +71,9 @@ export function toGroup(m: MetaItem, forOrganiser: boolean): Group {
     inviteCode: forOrganiser ? m.inviteCode : '',
     version: m.version,
   };
+  g.matchMode = m.matchMode ?? 'random';
+  if (m.podId) g.podId = m.podId;
+  if (m.previousGroupId) g.previousGroupId = m.previousGroupId;
   if (m.notes) g.notes = m.notes;
   return g;
 }

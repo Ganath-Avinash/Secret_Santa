@@ -1,16 +1,18 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, Card, Empty, Field, Notice, Page } from '../../components';
 import { useApi, useSession } from '../../app/session';
 import { ApiError, LIMITS } from '../../domain/types';
-import type { Dashboard, GroupDetail, MembershipInput, Notice as NoticeItem, UserId } from '../../domain/types';
+import type { Dashboard, GroupDetail, GroupMemberLite, MembershipInput, Notice as NoticeItem, UserId } from '../../domain/types';
 import GroupFields from './GroupFields';
 import {
   BEFORE_DRAW, Check, Chip, InviteBox, OffLimitsEditor, ROLE_LABEL, STATE_LABEL, budgetText,
-  errorText, formatDate, inviteLink, useLoad, validateGroup,
+  errorText, formatDate, inviteLink, selectClass, useLoad, validateGroup,
 } from './shared';
 import type { GroupFormValues } from './shared';
+
+const ReportBlockMenu = lazy(() => import('../pods/ReportBlockMenu'));
 
 function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
@@ -79,10 +81,12 @@ export default function GroupHome() {
       <div className="mt-12 space-y-12">
         <Notices groupId={id} />
         {g.myStatus === 'active' && <NextSteps g={g} onChanged={refresh} />}
-        {g.role === 'organiser' && (
+        {g.myStatus === 'active' && g.matchMode === 'choose' && BEFORE_DRAW.includes(g.state) && <Preferences g={g} />}
+        {g.podId && g.myStatus === 'active' && <PodPanel g={g} />}
+        {!g.podId && g.role === 'organiser' && (
           <OrganiserPanel g={g} dash={dash.data} loading={dash.loading} error={dash.error} onChanged={refresh} />
         )}
-        {g.role === 'participant' && g.myStatus === 'active' && BEFORE_DRAW.includes(g.state) && <LeaveGroup g={g} />}
+        {!g.podId && g.role === 'participant' && g.myStatus === 'active' && BEFORE_DRAW.includes(g.state) && <LeaveGroup g={g} />}
       </div>
       )}
     </Page>
@@ -90,6 +94,11 @@ export default function GroupHome() {
 }
 
 /* ---------- notices ---------- */
+
+const NOTICE_LABEL: Partial<Record<NoticeItem['kind'], string>> = {
+  REMINDER: 'Reminder',
+  POD_READY: 'Your pod is ready',
+};
 
 function Notices({ groupId }: { groupId: string }) {
   const api = useApi();
@@ -115,6 +124,7 @@ function Notices({ groupId }: { groupId: string }) {
         {items.map((n) => (
           <li key={n.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
             <div>
+              {NOTICE_LABEL[n.kind] && <p className="text-[13px] font-medium uppercase tracking-wide text-muted">{NOTICE_LABEL[n.kind]}</p>}
               <p className={n.read ? 'text-muted' : 'font-medium'}>{n.text}</p>
               <p className="text-[14px] text-muted">{formatDate(n.createdAt)}</p>
             </div>
@@ -237,6 +247,119 @@ function DetailsForm({ groupId, onSaved, onCancel }: { groupId: string; onSaved:
   );
 }
 
+
+/* ---------- preferences (choose your Santa) ---------- */
+
+function Preferences({ g }: { g: GroupDetail }) {
+  const api = useApi();
+  const { session } = useSession();
+  const data = useLoad(async () => {
+    const [members, prefs] = await Promise.all([api.listMembers(g.id), api.getPreferences(g.id)]);
+    return { members, prefs };
+  }, [api, g.id]);
+  const [picks, setPicks] = useState<UserId[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [saved, setSaved] = useState(false);
+
+  const others: GroupMemberLite[] = (data.data?.members ?? []).filter((m) => m.userId !== session?.userId);
+  const current = picks ?? (data.data?.prefs.wantToGive ?? []).filter((id) => others.some((m) => m.userId === id));
+  const name = (id: UserId) => others.find((m) => m.userId === id)?.displayName ?? 'Someone';
+  const update = (next: UserId[]) => { setPicks(next); setSaved(false); };
+  const move = (i: number, d: number) => {
+    const next = [...current];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    update(next);
+  };
+
+  async function save() {
+    setBusy(true);
+    setProblem('');
+    try {
+      await api.savePreferences(g.id, { wantToGive: current });
+      setSaved(true);
+    } catch (e) {
+      setProblem(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section title="Who would you like to give to?">
+      <p className="max-w-2xl text-[15px] text-muted">
+        Pick up to 3 people, most wanted first. This is a wish, not a promise. The draw follows it where the rules allow,
+        and you may be matched with someone else. Nobody sees your picks.
+      </p>
+      {data.loading && <p role="status" className="text-muted">Loading members…</p>}
+      {data.error && (
+        <div className="space-y-3"><Notice tone="error">We could not load the members. {data.error}</Notice>
+          <Button variant="secondary" onClick={() => void data.reload()}>Try again</Button></div>
+      )}
+      {data.data && (
+        <div className="space-y-4">
+          {others.length === 0 ? <Notice>Nobody else has joined yet. Come back once they have.</Notice> : (
+            <>
+              {current.length > 0 && (
+                <ol className="space-y-2" aria-label="Your picks, most wanted first">
+                  {current.map((id, i) => (
+                    <li key={id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-surface px-4 py-2">
+                      <span className="text-[17px]">{i + 1}. {name(id)}</span>
+                      <span className="flex flex-wrap gap-1">
+                        <Button variant="ghost" disabled={i === 0} aria-label={`Move ${name(id)} up`} onClick={() => move(i, -1)}>Up</Button>
+                        <Button variant="ghost" disabled={i === current.length - 1} aria-label={`Move ${name(id)} down`} onClick={() => move(i, 1)}>Down</Button>
+                        <Button variant="ghost" aria-label={`Remove ${name(id)}`} onClick={() => update(current.filter((x) => x !== id))}>Remove</Button>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+              {current.length < 3 && (
+                <div>
+                  <label htmlFor="pref-add" className="block text-[15px] font-medium">Add a person</label>
+                  <select id="pref-add" className={`${selectClass} mt-1 min-h-11 sm:w-auto`} value=""
+                    onChange={(e) => e.target.value && update([...current, e.target.value])}>
+                    <option value="">Choose someone</option>
+                    {others.filter((m) => !current.includes(m.userId)).map((m) => (
+                      <option key={m.userId} value={m.userId}>{m.displayName}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <Button onClick={() => void save()} busy={busy}>Save my wishes</Button>
+            </>
+          )}
+          <div aria-live="polite">
+            {saved && <p className="text-ok">Saved. Remember it is a wish, not a promise.</p>}
+            {problem && <Notice tone="error">{problem}</Notice>}
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/* ---------- pods ---------- */
+
+function PodPanel({ g }: { g: GroupDetail }) {
+  const api = useApi();
+  const { session } = useSession();
+  const members = useLoad(() => api.listMembers(g.id), [api, g.id]);
+  const others = (members.data ?? []).filter((m) => m.userId !== session?.userId);
+  return (
+    <Section title="This pod">
+      <p className="text-[17px]">This pod runs itself. The draw happens automatically on {formatDate(g.drawDate)}.</p>
+      <p className="text-[15px] text-muted">There is no organiser. If someone makes you uncomfortable, you can report or block them.</p>
+      {members.error && <Notice tone="error">We could not load the members. {members.error}</Notice>}
+      {members.data && (
+        <Suspense fallback={<p role="status" className="text-muted">Loading report and block options…</p>}>
+          <ReportBlockMenu groupId={g.id} members={others} onDone={() => void members.reload()} />
+        </Suspense>
+      )}
+    </Section>
+  );
+}
+
 /* ---------- leave ---------- */
 
 function LeaveGroup({ g }: { g: GroupDetail }) {
@@ -287,6 +410,7 @@ function OrganiserPanel({ g, dash, loading, error, onChanged }: {
     <>
       <Section title="Organiser dashboard"
         aside={<p className="text-[14px] text-muted">You never see who drew whom.</p>}>
+        <p className="text-[15px]">Where things stand: {STATE_LABEL[g.state]}.</p>
         {loading && <p role="status" className="text-muted">Loading the dashboard…</p>}
         {error && (
           <div className="space-y-3" aria-live="polite">
@@ -296,6 +420,8 @@ function OrganiserPanel({ g, dash, loading, error, onChanged }: {
         )}
         {dash && <Members g={g} dash={dash} onChanged={onChanged} />}
         {dash && <DrawPanel g={g} dash={dash} onChanged={onChanged} />}
+        {dash && <ReportedThreads g={g} dash={dash} onChanged={onChanged} />}
+        <LifecyclePanel g={g} onChanged={onChanged} />
         <div className="flex flex-wrap gap-3 pt-2">
           <Button variant="secondary" aria-expanded={panel === 'invite'} onClick={() => toggle('invite')}>Invite people</Button>
           <Button variant="secondary" aria-expanded={panel === 'edit'} onClick={() => toggle('edit')}>Edit group</Button>
@@ -314,6 +440,119 @@ function OrganiserPanel({ g, dash, loading, error, onChanged }: {
         )}
       </Section>
     </>
+  );
+}
+
+function ReportedThreads({ g, dash, onChanged }: { g: GroupDetail; dash: Dashboard; onChanged: () => Promise<void> }) {
+  const api = useApi();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [problem, setProblem] = useState('');
+  const open = (dash.reportedThreads ?? []).filter((t) => !t.muted);
+  if (open.length === 0) return null;
+
+  async function mute(threadId: string) {
+    setBusy(threadId);
+    setProblem('');
+    try {
+      await api.muteThread(g.id, threadId);
+      await onChanged();
+    } catch (e) {
+      setProblem(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <Card>
+      <h3 className="text-[19px] font-semibold">Reported conversations</h3>
+      <ul className="mt-3 divide-y divide-line">
+        {open.map((t) => (
+          <li key={t.threadId} className="flex flex-wrap items-center justify-between gap-3 py-3">
+            <p className="text-[15px]">
+              {t.reports} {t.reports === 1 ? 'member' : 'members'} reported a conversation. You can mute it without reading it.
+            </p>
+            <Button variant="secondary" busy={busy === t.threadId} aria-label={`Mute reported conversation (${t.reports} ${t.reports === 1 ? 'report' : 'reports'})`}
+              onClick={() => void mute(t.threadId)}>Mute</Button>
+          </li>
+        ))}
+      </ul>
+      <div aria-live="polite">{problem && <Notice tone="error">{problem}</Notice>}</div>
+    </Card>
+  );
+}
+
+function LifecyclePanel({ g, onChanged }: { g: GroupDetail; onChanged: () => Promise<void> }) {
+  const api = useApi();
+  const nav = useNavigate();
+  const [asking, setAsking] = useState<null | 'close' | 'next'>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const finished = g.state === 'DELIVERED' || g.state === 'CLOSED';
+
+  async function close() {
+    setBusy(true);
+    setProblem('');
+    try {
+      await api.closeGroup(g.id);
+      setAsking(null);
+      await onChanged();
+    } catch (e) {
+      setProblem(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function next() {
+    setBusy(true);
+    setProblem('');
+    try {
+      const r = await api.startNextRound(g.id);
+      nav(`/groups/${r.groupId}`);
+    } catch (e) {
+      setProblem(errorText(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <h3 className="text-[19px] font-semibold">Close or renew</h3>
+      {g.state === 'CLOSED' && (
+        <p className="mt-2 text-[15px] text-muted">This group is closed. Addresses are deleted 30 days after closing.</p>
+      )}
+      <div className="mt-4 flex flex-wrap gap-3">
+        {g.state !== 'CLOSED' && asking !== 'close' && (
+          <Button variant="secondary" onClick={() => setAsking('close')}>Close group</Button>
+        )}
+        {finished && asking !== 'next' && (
+          <Button variant="secondary" onClick={() => setAsking('next')}>Start a new round</Button>
+        )}
+      </div>
+      {asking === 'close' && (
+        <div className="mt-4 space-y-3 rounded-2xl bg-bg p-4">
+          <p className="text-[15px]">
+            Close this group? Nothing more can happen in it, and everyone&apos;s addresses are deleted 30 days later.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Button variant="danger" busy={busy} onClick={() => void close()}>Yes, close {g.name}</Button>
+            <Button variant="ghost" onClick={() => setAsking(null)}>Keep it open</Button>
+          </div>
+        </div>
+      )}
+      {asking === 'next' && (
+        <div className="mt-4 space-y-3 rounded-2xl bg-bg p-4">
+          <p className="text-[15px]">
+            This makes a new group with the same people. Last round&apos;s pairings are avoided, so nobody draws the same person twice in a row.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Button busy={busy} onClick={() => void next()}>Start the new round</Button>
+            <Button variant="ghost" onClick={() => setAsking(null)}>Not now</Button>
+          </div>
+        </div>
+      )}
+      <div aria-live="polite">{problem && <Notice tone="error">{problem}</Notice>}</div>
+    </Card>
   );
 }
 

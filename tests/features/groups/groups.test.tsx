@@ -13,6 +13,12 @@ vi.mock('../../../src/app/session', () => ({
   useSession: () => ({ api: h.api, session: h.session, ready: true, refresh: async () => {} }),
 }));
 
+vi.mock('../../../src/features/pods/ReportBlockMenu', () => ({
+  default: (p: { groupId: string; members: Array<{ displayName: string }> }) => (
+    <div data-testid="report-menu">{p.groupId}:{p.members.map((m) => m.displayName).join(',')}</div>
+  ),
+}));
+
 import GroupList from '../../../src/features/groups/GroupList';
 import GroupNew from '../../../src/features/groups/GroupNew';
 import GroupHome from '../../../src/features/groups/GroupHome';
@@ -99,7 +105,7 @@ describe('GroupNew', () => {
     await u.click(screen.getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(createGroup).toHaveBeenCalled());
     expect(createGroup.mock.calls[0][0]).toMatchObject({
-      name: 'Family', budgetMin: 500, budgetMax: 1500, currency: 'INR', allowReciprocal: false, organiserParticipates: true,
+      name: 'Family', budgetMin: 500, budgetMax: 1500, currency: 'INR', allowReciprocal: false, organiserParticipates: true, matchMode: 'random',
     });
 
     await u.type(await screen.findByLabelText('Email addresses'), 'a@x.com, b@x.com');
@@ -302,5 +308,117 @@ describe('Join', () => {
     Object.assign(h.api, { previewInvite: vi.fn().mockRejectedValue(new Error('nope')) });
     mount(<Join />, '/join/BAD', '/join/:code');
     expect(await screen.findByText('We could not find that invite')).toBeInTheDocument();
+  });
+});
+
+describe('Release 3 groups', () => {
+  const lite = [{ userId: 'u1', displayName: 'Asha' }, { userId: 'u2', displayName: 'Priya' }, { userId: 'u3', displayName: 'Ravi' }];
+  const member = (o: Partial<GroupDetail> = {}) => detail({ role: 'participant', organiserId: 'u9', ...o });
+
+  it('creates a choose-your-Santa group', async () => {
+    const createGroup = vi.fn().mockResolvedValue(detail());
+    Object.assign(h.api, { createGroup });
+    const u = userEvent.setup();
+    mount(<GroupNew />, '/groups/new', '/groups/new');
+    expect(screen.getByRole('radio', { name: /Random/ })).toBeChecked();
+    await u.click(screen.getByRole('radio', { name: /Choose your Santa/ }));
+    await u.type(screen.getByLabelText('Group name'), 'Family');
+    await u.type(screen.getByLabelText('Lowest gift amount'), '500');
+    await u.type(screen.getByLabelText('Highest gift amount'), '1500');
+    await u.type(screen.getByLabelText('Wishlists due by'), '2026-12-20');
+    await u.type(screen.getByLabelText('Draw date'), '2026-12-22');
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(createGroup.mock.calls[0][0]).toMatchObject({ matchMode: 'choose' }));
+  });
+
+  it('lets a member save up to 3 wishes', async () => {
+    const savePreferences = vi.fn().mockResolvedValue(undefined);
+    Object.assign(h.api, {
+      getGroup: vi.fn().mockResolvedValue(member({ matchMode: 'choose' })), getMyMembership: vi.fn().mockResolvedValue(null),
+      listMembers: vi.fn().mockResolvedValue(lite), getPreferences: vi.fn().mockResolvedValue({ wantToGive: ['u3'] }), savePreferences,
+    });
+    const u = userEvent.setup();
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    expect(await screen.findByText(/wish, not a promise/)).toBeInTheDocument();
+    expect(await screen.findByText('1. Ravi')).toBeInTheDocument();
+    await u.selectOptions(await screen.findByLabelText('Add a person'), 'u2');
+    await u.click(await screen.findByRole('button', { name: 'Move Priya up' }));
+    await u.click(screen.getByRole('button', { name: 'Save my wishes' }));
+    await waitFor(() => expect(savePreferences).toHaveBeenCalledWith('g1', { wantToGive: ['u2', 'u3'] }));
+  });
+
+  it('hides preferences in random mode', async () => {
+    Object.assign(h.api, { getGroup: vi.fn().mockResolvedValue(member()), getMyMembership: vi.fn().mockResolvedValue(null) });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    await screen.findByText('Your next steps');
+    expect(screen.queryByText('Who would you like to give to?')).not.toBeInTheDocument();
+  });
+
+  it('closes a group after confirming', async () => {
+    const closeGroup = vi.fn().mockResolvedValue(undefined);
+    Object.assign(h.api, { getGroup: vi.fn().mockResolvedValue(detail({ state: 'DELIVERED' })), getDashboard: vi.fn().mockResolvedValue(dashboard()), getMyMembership: vi.fn().mockResolvedValue(null), closeGroup });
+    const u = userEvent.setup();
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    await u.click(await screen.findByRole('button', { name: 'Close group' }));
+    expect(screen.getByText(/deleted 30 days later/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: /Yes, close/ }));
+    await waitFor(() => expect(closeGroup).toHaveBeenCalledWith('g1'));
+  });
+
+  it('starts a new round and goes to the new group', async () => {
+    const startNextRound = vi.fn().mockResolvedValue({ groupId: 'g2' });
+    Object.assign(h.api, { getGroup: vi.fn().mockResolvedValue(detail({ state: 'CLOSED' })), getDashboard: vi.fn().mockResolvedValue(dashboard()), getMyMembership: vi.fn().mockResolvedValue(null), startNextRound });
+    const u = userEvent.setup();
+    mount(<GroupHome />, '/groups/g1', '/groups/g1');
+    await u.click(await screen.findByRole('button', { name: 'Start a new round' }));
+    expect(screen.getByText(/pairings are avoided/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Start the new round' }));
+    expect(await screen.findByTestId('where')).toHaveTextContent('/groups/g2');
+  });
+
+  it('offers new round only after delivery', async () => {
+    Object.assign(h.api, { getGroup: vi.fn().mockResolvedValue(detail()), getDashboard: vi.fn().mockResolvedValue(dashboard()), getMyMembership: vi.fn().mockResolvedValue(null) });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    await screen.findByRole('button', { name: 'Close group' });
+    expect(screen.queryByRole('button', { name: 'Start a new round' })).not.toBeInTheDocument();
+  });
+
+  it('mutes a reported thread without reading it', async () => {
+    const muteThread = vi.fn().mockResolvedValue(undefined);
+    Object.assign(h.api, {
+      getGroup: vi.fn().mockResolvedValue(detail({ state: 'SHOPPING' })), getMyMembership: vi.fn().mockResolvedValue(null), muteThread,
+      getDashboard: vi.fn().mockResolvedValue(dashboard({ drawn: true, reportedThreads: [{ threadId: 't1', reports: 2, muted: false }] })),
+    });
+    const u = userEvent.setup();
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    expect(await screen.findByText(/2 members reported a conversation. You can mute it without reading it./)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: /Mute reported conversation/ }));
+    await waitFor(() => expect(muteThread).toHaveBeenCalledWith('g1', 't1'));
+  });
+
+  it('pod groups have no organiser tools and show the report menu', async () => {
+    Object.assign(h.api, {
+      getGroup: vi.fn().mockResolvedValue(member({ podId: 'p1' })), getMyMembership: vi.fn().mockResolvedValue(null),
+      listMembers: vi.fn().mockResolvedValue(lite),
+    });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    expect(await screen.findByText(/This pod runs itself. The draw happens automatically on/)).toBeInTheDocument();
+    expect(await screen.findByTestId('report-menu')).toHaveTextContent('g1:Priya,Ravi');
+    expect(screen.queryByText('Organiser dashboard')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Leave group' })).not.toBeInTheDocument();
+  });
+
+  it('shows reminder and pod ready notices', async () => {
+    Object.assign(h.api, {
+      getGroup: vi.fn().mockResolvedValue(member()), getMyMembership: vi.fn().mockResolvedValue(null),
+      listNotices: vi.fn().mockResolvedValue([
+        { id: 'n1', groupId: 'g1', kind: 'REMINDER', createdAt: '2026-12-10', read: false, text: 'Wishlists are due soon.' },
+        { id: 'n2', groupId: 'g1', kind: 'POD_READY', createdAt: '2026-12-11', read: false, text: 'Your pod is full.' },
+      ]),
+    });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    expect(await screen.findByText('Wishlists are due soon.')).toBeInTheDocument();
+    expect(screen.getByText('Reminder')).toBeInTheDocument();
+    expect(screen.getByText('Your pod is ready')).toBeInTheDocument();
   });
 });

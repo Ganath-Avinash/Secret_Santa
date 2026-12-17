@@ -1,17 +1,36 @@
 import type { DrawResult } from '../../../../src/domain/types';
+import type { Pair } from '../../../../src/domain/draw';
 import { LIMITS } from '../../../../src/domain/types';
 import { runDraw } from '../../../../src/domain/draw';
 import { ConditionFailedError, conflict, HttpError } from '../errors';
 import { checkPairs } from '../invariants';
 import { groupPk, keyOf, PREFIX, SK } from '../keys';
 import { PRE_DRAW_STATES } from '../limits';
-import { isParticipant, type MemberItem } from '../model';
+import { asItem, isParticipant, type GivesItem, type MemberItem, type MetaItem } from '../model';
 import { cond, type Deps, type Item, type Request, type WriteOp } from '../ports';
 import * as v from '../validate';
-import { encryptFor, mapLimit, noticeItem, NOTICE_TEXT, queryPrefix, requireOrganiser } from './common';
+import { bestEffort, decryptFor, encryptFor, loadOffLimits, mapLimit, noticeItem, NOTICE_TEXT, queryPrefix, requireOrganiser } from './common';
+import { loadPreferences } from './preferences';
 
 export const blockedPairs = (blocks: Item[]): Array<[string, string]> =>
   blocks.map((b) => [String(b.a), String(b.b)] as [string, string]);
+
+/** FR-2.10: last round's pairs, read from the earlier group with that group's own encryption context. Only used server-side, as engine input. */
+async function loadPreviousPairs(deps: Deps, previousGroupId: string, participantIds: Set<string>): Promise<Pair[]> {
+  const old = await deps.store.query(groupPk(previousGroupId), { skPrefix: 'GIVES#' });
+  const out: Pair[] = [];
+  await mapLimit(old, 8, async (g) => {
+    const giver = g.SK.slice('GIVES#'.length);
+    if (!participantIds.has(giver)) return;
+    try {
+      const receiver = await decryptFor(deps, 'receiver', asItem<GivesItem>(g).receiver, previousGroupId, giver);
+      if (participantIds.has(receiver)) out.push({ giver, receiver });
+    } catch {
+      deps.log('warn', 'draw.previous_pair_unreadable', { groupId: previousGroupId });
+    }
+  });
+  return out;
+}
 
 /** Off-limits is symmetric (FR-4.3). The engine gets both directions so it cannot miss one. */
 export const bothWays = (pairs: Array<[string, string]>): Array<[string, string]> => pairs.flatMap(([a, b]) => [[a, b], [b, a]] as Array<[string, string]>);
@@ -23,22 +42,28 @@ export const bothWays = (pairs: Array<[string, string]>): Array<[string, string]
 export async function drawGroup(deps: Deps, req: Request): Promise<{ body: DrawResult }> {
   const groupId = v.idParam(req.params.id);
   const { meta } = await requireOrganiser(deps, groupId, req.userId);
+  return { body: await runDrawCore(deps, groupId, meta) };
+}
+
+/**
+ * The draw itself, shared by the organiser's route and by the scheduled draw in the jobs Lambda (FR-10.3). The caller has already
+ * decided who may start it. A failure result may name people, so it is only ever shown to an organiser.
+ */
+export async function runDrawCore(deps: Deps, groupId: string, meta: MetaItem): Promise<DrawResult> {
   if (!(PRE_DRAW_STATES as readonly string[]).includes(meta.state)) throw conflict('The draw has already run for this group.');
 
-  const [memberItems, wishItems, blockItems] = await Promise.all([
+  const [memberItems, wishItems, offLimits] = await Promise.all([
     queryPrefix(deps, groupId, PREFIX.member),
     queryPrefix(deps, groupId, PREFIX.wish, ['SK']),
-    queryPrefix(deps, groupId, PREFIX.block, ['a', 'b']),
+    loadOffLimits(deps, groupId),
   ]);
   const members = memberItems.map((m) => m as MemberItem).filter(isParticipant);
   if (members.length < LIMITS.minGroupSize) {
     const waiting = memberItems.filter((m) => m.status === 'invited' && m.participates !== false).length;
     return {
-      body: {
-        ok: false,
-        reason: `A draw needs at least ${LIMITS.minGroupSize} members who have joined and added an address. ${members.length} so far.`,
-        suggestions: [waiting > 0 ? `${waiting} invited ${waiting === 1 ? 'person has' : 'people have'} not added an address yet.` : 'Invite more people.'],
-      },
+      ok: false,
+      reason: `A draw needs at least ${LIMITS.minGroupSize} members who have joined and added an address. ${members.length} so far.`,
+      suggestions: [waiting > 0 ? `${waiting} invited ${waiting === 1 ? 'person has' : 'people have'} not added an address yet.` : 'Invite more people.'],
     };
   }
   const counts = new Map<string, number>();
@@ -50,23 +75,28 @@ export async function drawGroup(deps: Deps, req: Request): Promise<{ body: DrawR
   if (short.length > 0) {
     // FR-4.9: blocked, with names, because only the organiser can see this answer.
     return {
-      body: {
-        ok: false,
-        reason: `${short.map((m) => m.displayName).join(', ')} ${short.length === 1 ? 'has' : 'have'} fewer than ${LIMITS.wishlistMin} wishlist items.`,
-        suggestions: ['Ask them to finish their wishlist, or mark them as out.'],
-      },
+      ok: false,
+      reason: `${short.map((m) => m.displayName).join(', ')} ${short.length === 1 ? 'has' : 'have'} fewer than ${LIMITS.wishlistMin} wishlist items.`,
+      suggestions: ['Ask them to finish their wishlist, or mark them as out.'],
     };
   }
 
-  const offLimits = blockedPairs(blockItems);
   const memberIds = members.map((m) => m.userId);
+  const idSet = new Set(memberIds);
+  const [preferences, previousPairs] = await Promise.all([
+    meta.matchMode === 'choose' ? loadPreferences(deps, groupId, idSet) : Promise.resolve({}),
+    meta.previousGroupId ? loadPreviousPairs(deps, meta.previousGroupId, idSet) : Promise.resolve([] as Pair[]),
+  ]);
   const outcome = runDraw({
     members: members.map((m) => ({ id: m.userId, name: m.displayName })),
     offLimits: bothWays(offLimits),
     allowReciprocal: meta.allowReciprocal,
     random: deps.random,
+    preferences,
+    previousPairs,
   });
-  if (!outcome.ok) return { body: { ok: false, reason: outcome.reason, suggestions: outcome.suggestions } };
+  if (!outcome.ok) return { ok: false, reason: outcome.reason, suggestions: outcome.suggestions };
+  if (outcome.usedPreviousPairs) deps.log('info', 'draw.repeated_previous_pairs', { groupId });
   const bad = checkPairs(outcome.pairs, memberIds, offLimits, meta.allowReciprocal);
   if (bad) {
     deps.log('error', 'draw.invalid_engine_result', { groupId, problem: bad });
@@ -114,5 +144,7 @@ export async function drawGroup(deps: Deps, req: Request): Promise<{ body: DrawR
     throw e;
   }
   deps.log('info', 'draw.done', { groupId, members: members.length });
-  return { body: { ok: true } };
+  // FR-7.1: "draw complete" email, no names. Preferences are no longer needed once the draw is saved.
+  await bestEffort(deps, 'mail.enqueue_failed', () => deps.mail.enqueue({ template: 'draw_ready', groupId, userIds: memberIds }));
+  return { ok: true };
 }

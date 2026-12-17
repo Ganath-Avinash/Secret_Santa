@@ -3,6 +3,14 @@ export const groupPk = (groupId: string) => `GROUP#${groupId}`;
 export const userPk = (userId: string) => `USER#${userId}`;
 export const invitePk = (code: string) => `INVITE#${code}`;
 export const ratePk = (userId: string) => `RATE#${userId}`;
+/** Release 3: pods (SDD 4.1 `POD#season#band` / `POD#id`), a pointer from pod id to its partition, mail outbox and day buckets for the jobs Lambda. */
+export const podPk = (season: string, band: string) => `POD#${season}#${band}`;
+export const podRefPk = (podId: string) => `PODREF#${podId}`;
+export const outboxPk = (id: string) => `OUTBOX#${id}`;
+/** Day bucket of work for the daily job: groups whose addresses are due for deletion, proof images that expire. */
+export const cleanupPk = (date: string) => `CLEANUP#${date}`;
+/** Day bucket of groups whose draw date falls on that day (safety net if a schedule was not created). */
+export const duePk = (date: string) => `DUE#${date}`;
 
 export const SK = {
   meta: 'META',
@@ -18,6 +26,18 @@ export const SK = {
   buy: (u: string) => `BUY#${u}`,
   proof: (u: string) => `PROOF#${u}`,
   thanks: (u: string) => `THANKS#${u}`,
+  /** Choose-your-Santa wishes of one member (encrypted). */
+  pref: (u: string) => `PREF#${u}`,
+  /** A block a member made on another member. Kept apart from BLOCK# so the organiser never sees who blocked whom. */
+  ublock: (blocker: string, target: string) => `UBLOCK#${blocker}#${target}`,
+  report: (reporter: string, target: string) => `REPORT#${reporter}#${target}`,
+  /** Report count and mute flag of one message thread. Holds no message content. */
+  thread: (t: string) => `THREAD#${t}`,
+  remind: (kind: string) => `REMIND#${kind}`,
+  pod: (id: string) => `POD#${id}`,
+  podRef: 'REF',
+  podMember: (podId: string) => `PODMEM#${podId}`,
+  outbox: 'MAIL',
 } as const;
 
 export const PREFIX = {
@@ -28,6 +48,11 @@ export const PREFIX = {
   noticeOf: (u: string) => `NOTICE#${u}#`,
   msgOf: (thread: string) => `MSG#${thread}#`,
   buy: 'BUY#',
+  pref: 'PREF#',
+  ublock: 'UBLOCK#',
+  thread: 'THREAD#',
+  report: 'REPORT#',
+  pod: 'POD#',
 } as const;
 
 export const keyOf = (pk: string, sk: string) => ({ PK: pk, SK: sk });

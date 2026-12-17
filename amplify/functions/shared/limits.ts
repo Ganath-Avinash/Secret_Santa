@@ -8,6 +8,24 @@ export const RATE = {
   join: { limit: 10, windowSec: 600 },
   message: { limit: 20, windowSec: 3600 },
   nudge: { limit: 1, windowSec: 86_400 },
+  report: { limit: 10, windowSec: 3600 },
+  ideas: { limit: 10, windowSec: 3600 },
+  podJoin: { limit: 10, windowSec: 600 },
 } as const;
 export const PRE_DRAW_STATES = ['DRAFT', 'OPEN', 'WISHLISTS'] as const;
 export const DRAWN_STATES = ['DRAWN', 'SHOPPING', 'DELIVERED'] as const;
+
+export const RELEASE3 = {
+  pod: { capacity: 4, minToStart: 3, wishlistDays: 2, drawDays: 3, occasion: 'Christmas', currency: 'INR' },
+  maxPreferences: 3,
+  /** Addresses are deleted this long after a group is closed (FR-2.10, SDD 4.3). */
+  addressRetentionDays: 30,
+  /** How many past days the daily job looks back, so one missed run is caught up. */
+  jobLookbackDays: 6,
+  /** SES sandbox and the SDD allow one email a second (SDD 6.4). */
+  mailGapMs: 1000,
+  mailMaxRecipients: 100,
+  /** Delay before a queued email batch is picked up by the jobs Lambda. Scheduler needs a time in the future. */
+  mailDelaySec: 90,
+  reportReasonMax: 300,
+} as const;

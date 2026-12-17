@@ -29,7 +29,15 @@ export interface Group {
   inviteCode: string;
   version: number;
   notes?: string;
+  /** 'choose' = each member lists people they would like to give to; the draw honours these where the rules allow (FR-2.9). Default 'random'. */
+  matchMode?: MatchMode;
+  /** Set when this group came from a public pod (FR-10). */
+  podId?: string;
+  /** Set when this group is a new round of an earlier group (FR-2.10). */
+  previousGroupId?: string;
 }
+
+export type MatchMode = 'random' | 'choose';
 
 export interface GroupSummary {
   id: GroupId;
@@ -83,6 +91,8 @@ export interface Dashboard {
   members: DashboardMember[];
   drawn: boolean;
   offLimits: Array<[UserId, UserId]>;
+  /** Threads that members reported. No content, no names (FR-8.4). The organiser may mute them. */
+  reportedThreads?: Array<{ threadId: string; reports: number; muted: boolean }>;
 }
 
 export type DrawResult =
@@ -103,7 +113,9 @@ export type NoticeKind =
   | 'NUDGE'
   | 'ORDER_CANCELLED'
   | 'THANK_YOU'
-  | 'INVITED';
+  | 'INVITED'
+  | 'REMINDER'
+  | 'POD_READY';
 
 export interface Notice {
   id: string;
@@ -192,3 +204,52 @@ export const LIMITS = {
   messageMax: 500,
   minGroupSize: 3,
 } as const;
+
+
+/* ---------- Release 3 ---------- */
+
+export type BudgetBand = 'under-500' | '500-1000' | '1000-2000' | '2000-plus';
+export const BUDGET_BANDS: Array<{ id: BudgetBand; label: string; min: number; max: number }> = [
+  { id: 'under-500', label: 'Under 500', min: 0, max: 500 },
+  { id: '500-1000', label: '500 to 1,000', min: 500, max: 1000 },
+  { id: '1000-2000', label: '1,000 to 2,000', min: 1000, max: 2000 },
+  { id: '2000-plus', label: '2,000 and above', min: 2000, max: 5000 },
+];
+
+export interface PodSummary {
+  id: string;
+  /** Occasion label, e.g. "Christmas". */
+  occasion: string;
+  band: BudgetBand;
+  currency: string;
+  /** Members so far, 0 to 4. A pod fills at 3 or 4 (FR-10.2). */
+  memberCount: number;
+  capacity: 4;
+  minToStart: 3;
+  /** Plain-language note, e.g. "Draw starts 3 days after the pod fills". */
+  note: string;
+  joined: boolean;
+}
+
+export interface PodJoinInput {
+  displayName: string;
+  /** Locker or city-level address is allowed (FR-10.4). */
+  address: string;
+}
+
+export interface Preferences {
+  /** Up to 3 member ids this person would like to give to, most wanted first. Only used when matchMode is 'choose'. */
+  wantToGive: UserId[];
+}
+
+export interface GroupMemberLite {
+  userId: UserId;
+  displayName: string;
+}
+
+export interface GiftIdeas {
+  enabled: boolean;
+  ideas: string[];
+  /** 'sample' for the offline helper, 'bedrock' when the backend flag is on. */
+  source: 'sample' | 'bedrock';
+}

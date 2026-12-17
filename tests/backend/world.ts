@@ -1,5 +1,6 @@
 import { createHandler as createApi } from '../../amplify/functions/api/handler';
 import { createHandler as createDraw } from '../../amplify/functions/draw-repair/handler';
+import { createJobsHandler } from '../../amplify/functions/jobs/handler';
 import { call, makeEnv, type Res, type TestEnv } from './fakes';
 
 export const ADDRESS = (u: string) => `Flat 4B, Secret Street of ${u}, Pune 411001`;
@@ -12,16 +13,18 @@ export class World {
   readonly env: TestEnv;
   readonly api: ReturnType<typeof createApi>;
   readonly draw: ReturnType<typeof createDraw>;
+  readonly jobs: ReturnType<typeof createJobsHandler>;
 
   constructor(seed = 1) {
     this.env = makeEnv(seed);
     this.api = createApi(this.env.deps);
     this.draw = createDraw(this.env.deps);
+    this.jobs = createJobsHandler(this.env.jobsDeps, this.env.sender);
   }
 
   /** Calls the right Lambda for the route, as API Gateway would. */
   async req<T = unknown>(user: string | null, method: string, path: string, body?: unknown, query?: Record<string, string>): Promise<Res<T>> {
-    const drawRoute = /\/draw$|\/members\/[^/]+\/out$|\/leave-after-draw$/.test(path) && method === 'POST';
+    const drawRoute = (/\/draw$|\/members\/[^/]+\/out$|\/leave-after-draw$/.test(path) && method === 'POST') || (method === 'DELETE' && path === '/v1/me');
     return call<T>(drawRoute ? this.draw : this.api, method, path, user, body, query);
   }
 
@@ -58,6 +61,17 @@ export class World {
 
   async drawIt(id: string) {
     return this.req<{ ok: boolean; reason?: string }>('org', 'POST', `/v1/groups/${id}/draw`);
+  }
+
+  /** Runs every queued mail batch through the jobs Lambda, as Scheduler would, and returns what SES was asked to send. */
+  async flushMail() {
+    const before = this.env.ses.sent.length;
+    for (const [name, s] of [...this.env.scheduler.schedules]) {
+      if (!name.startsWith('mail-')) continue;
+      this.env.scheduler.schedules.delete(name);
+      await this.jobs(s.payload);
+    }
+    return this.env.ses.sent.slice(before);
   }
 
   /** Who each user gives to, read through the public reveal route as each user (what the app can see). */

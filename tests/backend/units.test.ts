@@ -22,7 +22,7 @@ describe('route table', () => {
     for (const r of ROUTES) expect((r.target === 'api' ? api : draw).has(r.name), r.name).toBe(true);
     expect(new Set(ROUTES.map((r) => r.name)).size).toBe(ROUTES.length);
     expect(api.size + draw.size).toBe(ROUTES.length);
-    expect(ROUTES.filter((r) => r.target === 'draw-repair').map((r) => r.name).sort()).toEqual(['leaveAfterDraw', 'markMemberOut', 'runDraw']);
+    expect(ROUTES.filter((r) => r.target === 'draw-repair').map((r) => r.name).sort()).toEqual(['deleteAccount', 'leaveAfterDraw', 'markMemberOut', 'runDraw']);
     const keys = ROUTES.map((r) => `${r.method} ${r.path}`);
     expect(new Set(keys).size).toBe(keys.length);
   });

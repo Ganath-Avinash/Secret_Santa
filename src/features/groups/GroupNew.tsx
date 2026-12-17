@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Card, Field, Notice, Page } from '../../components';
 import { useApi } from '../../app/session';
-import type { Group, UserId } from '../../domain/types';
+import type { Group, MatchMode, UserId } from '../../domain/types';
 import GroupFields from './GroupFields';
 import {
   Check, InviteBox, OffLimitsEditor, errorText, inviteLink, useLoad, validateGroup,
@@ -42,6 +42,7 @@ function DetailsStep({ onDone }: { onDone: (g: Group) => void }) {
   });
   const [allowReciprocal, setAllowReciprocal] = useState(false);
   const [participates, setParticipates] = useState(true);
+  const [matchMode, setMatchMode] = useState<MatchMode>('random');
   const [errors, setErrors] = useState<ReturnType<typeof validateGroup>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -63,6 +64,7 @@ function DetailsStep({ onDone }: { onDone: (g: Group) => void }) {
         drawDate: v.drawDate,
         allowReciprocal,
         organiserParticipates: participates,
+        matchMode,
       });
       onDone(g);
     } catch (err) {
@@ -74,6 +76,22 @@ function DetailsStep({ onDone }: { onDone: (g: Group) => void }) {
   return (
     <form onSubmit={submit} noValidate className="space-y-8">
       <GroupFields values={v} errors={errors} onChange={(p) => setV((o) => ({ ...o, ...p }))} />
+      <fieldset className="space-y-3">
+        <legend className="text-[17px] font-semibold">How should names be matched?</legend>
+        {([
+          ['random', 'Random', 'Everyone is matched by chance. Nobody has to pick anything.'],
+          ['choose', 'Choose your Santa', 'Each member can list up to 3 people they would like to give to. The draw follows these wishes where the rules allow. It is a wish, not a promise.'],
+        ] as const).map(([val, label, hint]) => (
+          <label key={val} className="flex min-h-11 cursor-pointer items-start gap-3">
+            <input type="radio" name="matchMode" value={val} className="mt-1 h-5 w-5 accent-accent"
+              checked={matchMode === val} onChange={() => setMatchMode(val)} />
+            <span>
+              <span className="block text-[15px] font-medium">{label}</span>
+              <span className="block text-[14px] text-muted">{hint}</span>
+            </span>
+          </label>
+        ))}
+      </fieldset>
       <div className="space-y-4">
         <Check label="Allow two people to draw each other"
           hint="Off by default. Leave it off so nobody gets a swap that goes both ways."

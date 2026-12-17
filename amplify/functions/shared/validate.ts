@@ -142,3 +142,8 @@ export function pick<T extends string>(o: Obj, keys: readonly T[]): Partial<Reco
   for (const k of keys) if (Object.prototype.hasOwnProperty.call(o, k)) out[k] = o[k];
   return out;
 }
+
+export function oneOf<T extends string>(v: unknown, allowed: readonly T[], field: string): T {
+  if (typeof v !== 'string' || !(allowed as readonly string[]).includes(v)) throw invalid(`${field} must be one of: ${allowed.join(', ')}.`);
+  return v as T;
+}
