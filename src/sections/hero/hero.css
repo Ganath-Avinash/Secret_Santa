@@ -1,0 +1,24 @@
+/* Phase 4 hero styles. Transform/opacity only; one load reveal. */
+.hero-title {
+  position: relative;            /* Phase 7 snow caps anchor here */
+  padding-top: 0.12em;           /* room for the cap */
+  font-size: clamp(1.75rem, 8.4vw, 5.25rem);
+  overflow-wrap: normal;
+}
+@media (min-width: 1024px) { .hero-title { font-size: clamp(3rem, 5.6vw, 5.25rem); } }
+
+.hero-reveal { animation: hero-in 380ms var(--ease-out) both; animation-delay: calc(var(--i, 0) * 55ms); }
+@keyframes hero-in {
+  from { opacity: 0; transform: translate3d(-24px, 0, 0); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) { .hero-reveal { animation: none; } }
+
+.nav-surface { background: rgb(var(--ink) / 0.94); color: rgb(var(--snow)); }
+.nav-link { display: inline-flex; min-height: 2.75rem; align-items: center; padding-inline: 0.75rem; color: rgb(var(--snow) / 0.85); }
+.nav-link:hover { color: rgb(var(--snow)); text-decoration: underline; text-underline-offset: 4px; }
+.nav-link[aria-current='true'] { color: rgb(var(--snow)); box-shadow: inset 0 -3px 0 rgb(var(--snow)); }
+.nav-surface :focus-visible { outline-color: rgb(var(--snow)); }
+
+.fact-strip { background: rgb(var(--snow) / 0.92); color: rgb(var(--ink)); }
+@media (min-width: 768px) { .nav-surface ul.nav-surface { background: transparent; } }
