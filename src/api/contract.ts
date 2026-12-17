@@ -1,5 +1,6 @@
 /** FROZEN CONTRACT. Every screen talks to this interface only. Two implementations: mock.ts and http.ts. */
 import type {
+  BudgetBand, GiftIdeas, GroupMemberLite, MatchMode, PodJoinInput, PodSummary, Preferences,
   CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupSummary, GiftView, MembershipInput,
   MessageItem, Notice, Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem,
   WishlistSaveResult,
@@ -33,6 +34,7 @@ export interface CreateGroupInput {
   allowReciprocal: boolean;
   organiserParticipates: boolean;
   occasion?: string;
+  matchMode?: MatchMode;
   offLimits?: Array<[UserId, UserId]>;
 }
 
@@ -80,4 +82,30 @@ export interface SantaApi extends AuthApi {
   confirmDelivery(id: GroupId): Promise<void>;
   /** Giver withdraws after the draw (FR-6.7). Runs repair. */
   leaveAfterDraw(id: GroupId): Promise<void>;
+
+  /* Release 3 and backend gaps */
+  /** Members of a group the caller belongs to: names only (used for off-limits, preferences, report). */
+  listMembers(id: GroupId): Promise<GroupMemberLite[]>;
+  /** FR-2.9: members' preferences for choose-your-Santa mode. */
+  getPreferences(id: GroupId): Promise<Preferences>;
+  savePreferences(id: GroupId, prefs: Preferences): Promise<void>;
+  /** FR-2.10: organiser closes the group; addresses are deleted 30 days later. */
+  closeGroup(id: GroupId): Promise<void>;
+  /** FR-2.10: organiser starts a new round with last round's pairings excluded. Returns the new group id. */
+  startNextRound(id: GroupId): Promise<{ groupId: GroupId }>;
+  /** FR-8.4: organiser mutes a message thread without reading it. */
+  muteThread(id: GroupId, threadId: string): Promise<void>;
+  /** FR-1.5: delete the caller's account and data. */
+  deleteAccount(): Promise<void>;
+
+  /** FR-10: public pods. */
+  listPods(filter?: { band?: BudgetBand }): Promise<PodSummary[]>;
+  joinPod(podId: string, input: PodJoinInput): Promise<{ podId: string; groupId?: GroupId }>;
+  leavePod(podId: string): Promise<void>;
+  /** FR-10.5: report or block another member. A block adds the pair to the off-limits list before the draw. */
+  reportMember(id: GroupId, userId: string, reason: string): Promise<void>;
+  blockMember(id: GroupId, userId: string): Promise<void>;
+
+  /** FR-11.3: gift ideas behind a feature flag. */
+  getGiftIdeas(id: GroupId): Promise<GiftIdeas>;
 }

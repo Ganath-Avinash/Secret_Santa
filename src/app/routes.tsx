@@ -22,6 +22,9 @@ const Wishlist = lazy(() => import('../features/wishlist'));
 const Reveal = lazy(() => import('../features/reveal'));
 const Messages = lazy(() => import('../features/messages'));
 const Gift = lazy(() => import('../features/gift'));
+const Pods = lazy(() => import('../features/pods'));
+const Ideas = lazy(() => import('../features/ideas'));
+const Account = lazy(() => import('../features/account'));
 
 export const routes: RouteObject[] = [
   {
@@ -44,6 +47,9 @@ export const routes: RouteObject[] = [
           { path: '/groups/:id/reveal', element: L(Reveal) },
           { path: '/groups/:id/messages', element: L(Messages) },
           { path: '/groups/:id/gift', element: L(Gift) },
+          { path: '/groups/:id/ideas', element: L(Ideas) },
+          { path: '/pods', element: L(Pods) },
+          { path: '/account', element: L(Account) },
         ],
       },
       { path: '*', element: <p className="p-12 text-center text-muted">This page does not exist. <a className="text-accent" href="/">Go home</a>.</p> },

@@ -39,6 +39,8 @@ export function Shell() {
             {ready && session ? (
               <>
                 <NavLink to="/groups" className="inline-flex min-h-11 items-center text-muted hover:text-fg">My groups</NavLink>
+                <NavLink to="/pods" className="inline-flex min-h-11 items-center text-muted hover:text-fg">Public pods</NavLink>
+                <NavLink to="/account" className="inline-flex min-h-11 items-center text-muted hover:text-fg">Account</NavLink>
                 <Button variant="ghost" className="min-h-11 px-3 text-[14px]" onClick={async () => { await api?.signOut(); await refresh(); }}>Sign out</Button>
               </>
             ) : ready ? <NavLink to="/sign-in" className="inline-flex min-h-11 items-center text-accent">Sign in</NavLink> : null}
