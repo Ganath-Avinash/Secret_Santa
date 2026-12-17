@@ -15,7 +15,7 @@ export interface RouteDef {
   auth: boolean;
   /** Stricter throttle for this route (requests per second, burst). Default throttle applies otherwise. */
   throttle?: { rate: number; burst: number };
-  release: 'R1' | 'R2' | 'R3' | 'A';
+  release: 'R1' | 'R2' | 'R3' | 'A' | 'B';
 }
 
 export const API_BASE = '/v1';
@@ -89,6 +89,12 @@ export const ROUTES: readonly RouteDef[] = [
   { name: 'getFollowed', method: 'GET', path: '/v1/me/following/{ref}', target: 'api', auth: true, release: 'A' },
   { name: 'upcomingBirthdays', method: 'GET', path: '/v1/me/birthdays', target: 'api', auth: true, release: 'A' },
   { name: 'getGiftGuides', method: 'GET', path: '/v1/guides', target: 'api', auth: true, release: 'A' },
+  // Phase B
+  { name: 'listActivity', method: 'GET', path: `${g}/activity`, target: 'api', auth: true, release: 'B' },
+  { name: 'postAnnouncement', method: 'POST', path: `${g}/announcements`, target: 'api', auth: true, throttle: { rate: 2, burst: 5 }, release: 'B' },
+  { name: 'setTurnOrder', method: 'POST', path: `${g}/turn-order`, target: 'api', auth: true, throttle: { rate: 2, burst: 5 }, release: 'B' },
+  { name: 'getTurnOrder', method: 'GET', path: `${g}/turn-order`, target: 'api', auth: true, release: 'B' },
+  { name: 'getSantaReveal', method: 'GET', path: `${g}/santa-reveal`, target: 'api', auth: true, release: 'B' },
 ];
 
 /** Routes that must never return anything about who draws whom, except the caller's own receiver on `getReveal`. */

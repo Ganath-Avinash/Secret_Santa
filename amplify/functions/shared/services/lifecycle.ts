@@ -5,7 +5,7 @@ import { INVITE_TTL_DAYS, RELEASE3 } from '../limits';
 import { asItem, type MemberItem, type MetaItem } from '../model';
 import { cond, type Deps, type Item, type Request } from '../ports';
 import * as v from '../validate';
-import { addDays, noticeItem, queryPrefix, requireOrganiser } from './common';
+import { addActivity, addDays, noticeItem, queryPrefix, requireOrganiser } from './common';
 import { cancelSchedules, syncSchedules } from './schedule';
 
 /**
@@ -36,6 +36,7 @@ export async function closeGroupCore(deps: Deps, groupId: string): Promise<MetaI
       throw e;
     }
     await cancelSchedules(deps, groupId);
+    await addActivity(deps, groupId, 'group_closed', 'The organiser closed the group.');
     deps.log('info', 'group.closed', { groupId });
     return { ...meta, state: 'CLOSED', version: meta.version + 1 };
   }
@@ -81,6 +82,8 @@ export async function startNextRound(deps: Deps, req: Request) {
       wishlistDeadline: addDays(today, 14), drawDate: addDays(today, 21),
       state: 'OPEN', organiserId: req.userId, allowReciprocal: meta.allowReciprocal, occasion: meta.occasion, inviteCode,
       version: 1, createdAt: stamp, matchMode: meta.matchMode ?? 'random', previousGroupId: groupId,
+      exchangeType: meta.exchangeType ?? 'secret-santa', revealAfterExchange: meta.revealAfterExchange ?? false,
+      ...(meta.stealLimit !== undefined ? { stealLimit: meta.stealLimit } : {}),
     };
     const toMember = (m: MemberItem): Item => ({
       PK: groupPk(newId), SK: SK.member(m.userId), GSI1PK: userPk(m.userId), GSI1SK: groupPk(newId),

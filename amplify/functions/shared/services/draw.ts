@@ -2,14 +2,14 @@ import type { DrawResult } from '../../../../src/domain/types';
 import type { Pair } from '../../../../src/domain/draw';
 import { LIMITS } from '../../../../src/domain/types';
 import { runDraw } from '../../../../src/domain/draw';
-import { ConditionFailedError, conflict, HttpError } from '../errors';
+import { ConditionFailedError, conflict, HttpError, invalid } from '../errors';
 import { checkPairs } from '../invariants';
 import { groupPk, keyOf, PREFIX, SK } from '../keys';
 import { PRE_DRAW_STATES } from '../limits';
 import { asItem, isParticipant, type GivesItem, type MemberItem, type MetaItem } from '../model';
 import { cond, type Deps, type Item, type Request, type WriteOp } from '../ports';
 import * as v from '../validate';
-import { bestEffort, decryptFor, encryptFor, loadOffLimits, mapLimit, noticeItem, NOTICE_TEXT, queryPrefix, requireOrganiser } from './common';
+import { addActivity, bestEffort, decryptFor, encryptFor, loadOffLimits, mapLimit, noticeItem, NOTICE_TEXT, queryPrefix, requireOrganiser } from './common';
 import { loadPreferences } from './preferences';
 
 export const blockedPairs = (blocks: Item[]): Array<[string, string]> =>
@@ -50,6 +50,7 @@ export async function drawGroup(deps: Deps, req: Request): Promise<{ body: DrawR
  * decided who may start it. A failure result may name people, so it is only ever shown to an organiser.
  */
 export async function runDrawCore(deps: Deps, groupId: string, meta: MetaItem): Promise<DrawResult> {
+  if (meta.exchangeType === 'white-elephant') throw invalid('A white elephant group has no draw. Set the turn order instead.');
   if (!(PRE_DRAW_STATES as readonly string[]).includes(meta.state)) throw conflict('The draw has already run for this group.');
 
   const [memberItems, wishItems, offLimits] = await Promise.all([
@@ -144,6 +145,7 @@ export async function runDrawCore(deps: Deps, groupId: string, meta: MetaItem): 
     throw e;
   }
   deps.log('info', 'draw.done', { groupId, members: members.length });
+  await addActivity(deps, groupId, 'draw_done', 'The draw is done. Check your notices.');
   // FR-7.1: "draw complete" email, no names. Preferences are no longer needed once the draw is saved.
   await bestEffort(deps, 'mail.enqueue_failed', () => deps.mail.enqueue({ template: 'draw_ready', groupId, userIds: memberIds }));
   return { ok: true };

@@ -44,6 +44,9 @@ export const SK = {
   /** Phase A: USER#id / WISHLIST#listId (personal list) and USER#id / FOLLOW#listId (a list the user follows). */
   wishlist: (listId: string) => `WISHLIST#${listId}`,
   follow: (listId: string) => `FOLLOW#${listId}`,
+  /** Phase B: activity feed item (no assignment data) and the white elephant turn order. */
+  activity: (at: string, id: string) => `ACTIVITY#${at}#${id}`,
+  turnOrder: 'TURNORDER',
 } as const;
 
 export const PREFIX = {
@@ -61,6 +64,7 @@ export const PREFIX = {
   pod: 'POD#',
   wishlist: 'WISHLIST#',
   follow: 'FOLLOW#',
+  activity: 'ACTIVITY#',
 } as const;
 
 export const keyOf = (pk: string, sk: string) => ({ PK: pk, SK: sk });

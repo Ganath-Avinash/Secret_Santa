@@ -55,7 +55,7 @@ export async function runScheduledDraw(deps: Deps, groupId: string): Promise<Dra
   try {
     result = await runDrawCore(deps, groupId, meta);
   } catch (e) {
-    if (e instanceof HttpError && e.code === 'CONFLICT') return 'skipped'; // somebody drew first
+    if (e instanceof HttpError && (e.code === 'CONFLICT' || e.code === 'INVALID')) return 'skipped'; // somebody drew first
     throw e;
   }
   if (!result.ok) {

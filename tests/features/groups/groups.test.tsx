@@ -321,7 +321,7 @@ describe('Release 3 groups', () => {
     const u = userEvent.setup();
     mount(<GroupNew />, '/groups/new', '/groups/new');
     expect(screen.getByRole('radio', { name: /Random/ })).toBeChecked();
-    await u.click(screen.getByRole('radio', { name: /Choose your Santa/ }));
+    await u.click(screen.getByRole('radio', { name: /Choose your Secret Santa/ }));
     await u.type(screen.getByLabelText('Group name'), 'Family');
     await u.type(screen.getByLabelText('Lowest gift amount'), '500');
     await u.type(screen.getByLabelText('Highest gift amount'), '1500');
@@ -420,5 +420,131 @@ describe('Release 3 groups', () => {
     expect(await screen.findByText('Wishlists are due soon.')).toBeInTheDocument();
     expect(screen.getByText('Reminder')).toBeInTheDocument();
     expect(screen.getByText('Your pod is ready')).toBeInTheDocument();
+  });
+});
+
+describe('Phase B: exchange types, turn order, reveal, activity', () => {
+  const fillBasics = async (u: ReturnType<typeof userEvent.setup>) => {
+    await u.type(screen.getByLabelText('Group name'), 'Family');
+    await u.type(screen.getByLabelText('Lowest gift amount'), '500');
+    await u.type(screen.getByLabelText('Highest gift amount'), '1500');
+    await u.type(screen.getByLabelText('Wishlists due by'), '2026-12-20');
+    await u.type(screen.getByLabelText('Draw date'), '2026-12-22');
+  };
+  const quiet = () => ({ listActivity: vi.fn().mockResolvedValue([]), getDashboard: vi.fn().mockResolvedValue(dashboard()) });
+
+  it('creates a white elephant group with a steal limit and no match mode', async () => {
+    const createGroup = vi.fn().mockResolvedValue(detail());
+    Object.assign(h.api, { createGroup });
+    const u = userEvent.setup();
+    mount(<GroupNew />, '/groups/new', '/groups/new');
+    expect(screen.getByLabelText(/Let people see who their Secret Santa was/)).not.toBeChecked();
+    await u.click(screen.getByRole('radio', { name: /White elephant/ }));
+    expect(screen.queryByRole('radio', { name: /Random/ })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Let people see who/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Steal limit')).toHaveValue('3');
+    await u.selectOptions(screen.getByLabelText('Steal limit'), '5');
+    await fillBasics(u);
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(createGroup.mock.calls[0][0]).toMatchObject({ exchangeType: 'white-elephant', stealLimit: 5, occasion: 'christmas' }));
+    expect(createGroup.mock.calls[0][0]).not.toHaveProperty('matchMode');
+    await u.click(await screen.findByRole('button', { name: 'Show invite code and link' }));
+    await u.click(screen.getAllByRole('button', { name: 'Continue' })[0]!);
+    expect(await screen.findByTestId('where')).toHaveTextContent('/groups/g1');
+  });
+
+  it('uses occasion wording and sends reveal choice', async () => {
+    const createGroup = vi.fn().mockResolvedValue(detail());
+    Object.assign(h.api, { createGroup });
+    const u = userEvent.setup();
+    mount(<GroupNew />, '/groups/new', '/groups/new');
+    await u.selectOptions(screen.getByLabelText('Occasion'), 'hanukkah');
+    expect(screen.getByRole('radio', { name: /Choose your Hanukkah Harry/ })).toBeInTheDocument();
+    await u.click(screen.getByLabelText(/Let people see who their Hanukkah Harry was/));
+    await fillBasics(u);
+    await u.click(screen.getByRole('button', { name: 'Continue' }));
+    await waitFor(() => expect(createGroup.mock.calls[0][0]).toMatchObject({ occasion: 'hanukkah', exchangeType: 'secret-santa', revealAfterExchange: true, matchMode: 'random' }));
+  });
+
+  it('white elephant: organiser sets the turn order and sees no draw or gift links', async () => {
+    const getTurnOrder = vi.fn()
+      .mockResolvedValueOnce({ set: false, order: [], stealLimit: 2 })
+      .mockResolvedValue({ set: true, stealLimit: 2, myPosition: 2, order: [
+        { position: 1, userId: 'u2', displayName: 'Priya' }, { position: 2, userId: 'u1', displayName: 'Asha' }, { position: 3, userId: 'u3', displayName: 'Ravi' }] });
+    const setTurnOrder = vi.fn().mockResolvedValue({});
+    Object.assign(h.api, quiet(), { getTurnOrder, setTurnOrder,
+      getGroup: vi.fn().mockResolvedValue(detail({ exchangeType: 'white-elephant', stealLimit: 2, state: 'WISHLISTS' })) });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    expect(screen.queryByRole('button', { name: 'Run the draw' })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'Set the turn order' }));
+    await waitFor(() => expect(setTurnOrder).toHaveBeenCalledWith('g1'));
+    expect(await screen.findByText('You go 2nd')).toBeInTheDocument();
+    expect(screen.getByText(/stolen up to 2 times/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Off-limits pairs' })).not.toBeInTheDocument();
+    expect(screen.queryByText('See your person')).not.toBeInTheDocument();
+  });
+
+  it('white elephant: a member sees the order and no gift links', async () => {
+    Object.assign(h.api, quiet(), {
+      getTurnOrder: vi.fn().mockResolvedValue({ set: true, stealLimit: 3, myPosition: 1, order: [
+        { position: 1, userId: 'u1', displayName: 'Asha' }, { position: 2, userId: 'u2', displayName: 'Priya' }] }),
+      getGroup: vi.fn().mockResolvedValue(detail({ role: 'participant', organiserId: 'u9', exchangeType: 'white-elephant', state: 'SHOPPING' })) });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    expect(await screen.findByText('You go 1st')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Your gift' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Anonymous messages' })).not.toBeInTheDocument();
+  });
+
+  it('reveals the Secret Santa after delivery when allowed', async () => {
+    const getSantaReveal = vi.fn().mockResolvedValue({ santaName: 'Ravi' });
+    Object.assign(h.api, quiet(), { getSantaReveal,
+      getGroup: vi.fn().mockResolvedValue(detail({ role: 'participant', organiserId: 'u9', state: 'DELIVERED', revealAfterExchange: true })) });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    await userEvent.click(await screen.findByRole('button', { name: 'Reveal my Secret Santa' }));
+    expect(await screen.findByText('Your Secret Santa was Ravi.')).toBeInTheDocument();
+  });
+
+  it('does not offer the reveal before delivery or when off', async () => {
+    Object.assign(h.api, quiet(), {
+      getGroup: vi.fn().mockResolvedValue(detail({ role: 'participant', organiserId: 'u9', state: 'SHOPPING', revealAfterExchange: true })) });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    await screen.findByText('Activity');
+    expect(screen.queryByRole('button', { name: /Reveal my/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the activity feed newest first with an empty state', async () => {
+    const now = Date.now();
+    Object.assign(h.api, { getDashboard: vi.fn().mockResolvedValue(dashboard()),
+      listActivity: vi.fn().mockResolvedValue([
+        { id: 'a1', at: new Date(now - 3 * 3600_000).toISOString(), kind: 'joined', text: 'Priya joined' },
+        { id: 'a2', at: new Date(now - 5 * 60_000).toISOString(), kind: 'announcement', text: 'Bring snacks' }]),
+      getGroup: vi.fn().mockResolvedValue(detail({ role: 'participant', organiserId: 'u9' })) });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    const list = await screen.findByRole('list', { name: 'Recent activity' });
+    const rows = list.querySelectorAll('li');
+    expect(rows[0]).toHaveTextContent('Bring snacks');
+    expect(rows[0]).toHaveTextContent('5 minutes ago');
+    expect(rows[1]).toHaveTextContent('3 hours ago');
+    expect(screen.queryByLabelText('Announcement')).not.toBeInTheDocument();
+  });
+
+  it('shows an empty activity state', async () => {
+    Object.assign(h.api, quiet(), { getGroup: vi.fn().mockResolvedValue(detail({ role: 'participant', organiserId: 'u9' })) });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    expect(await screen.findByText('Nothing has happened yet')).toBeInTheDocument();
+  });
+
+  it('lets an organiser post an announcement with a counter', async () => {
+    const postAnnouncement = vi.fn().mockResolvedValue(undefined);
+    Object.assign(h.api, quiet(), { postAnnouncement, getGroup: vi.fn().mockResolvedValue(detail()) });
+    mount(<GroupHome />, '/groups/g1', '/groups/:id');
+    const u = userEvent.setup();
+    const box = await screen.findByLabelText('Announcement');
+    expect(box).toHaveAttribute('maxlength', '280');
+    await u.type(box, 'Party at 6');
+    expect(screen.getByText('10 of 280 characters')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Post announcement' }));
+    await waitFor(() => expect(postAnnouncement).toHaveBeenCalledWith('g1', 'Party at 6'));
+    expect(await screen.findByText('Announcement posted.')).toBeInTheDocument();
   });
 });

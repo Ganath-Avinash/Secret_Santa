@@ -3,12 +3,12 @@ import type { FormEvent, ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Button, Card, Empty, Field, Notice, Page } from '../../components';
 import { useApi, useSession } from '../../app/session';
-import { ApiError, LIMITS } from '../../domain/types';
-import type { Dashboard, GroupDetail, GroupMemberLite, MembershipInput, Notice as NoticeItem, UserId } from '../../domain/types';
+import { ApiError, LIMITS, occasionPreset } from '../../domain/types';
+import type { ActivityItem, Dashboard, SantaReveal, TurnOrder, GroupDetail, GroupMemberLite, MembershipInput, Notice as NoticeItem, UserId } from '../../domain/types';
 import GroupFields from './GroupFields';
 import {
   BEFORE_DRAW, Check, Chip, InviteBox, OffLimitsEditor, ROLE_LABEL, STATE_LABEL, budgetText,
-  errorText, formatDate, inviteLink, selectClass, useLoad, validateGroup,
+  errorText, formatDate, inviteLink, ordinal, relativeTime, selectClass, useLoad, validateGroup,
 } from './shared';
 import type { GroupFormValues } from './shared';
 
@@ -48,6 +48,7 @@ export default function GroupHome() {
   }
   const g = group.data;
   const out = g.myStatus === 'out';
+  const elephant = g.exchangeType === 'white-elephant';
   const refresh = async () => { await Promise.all([group.reload(), dash.reload()]); };
 
   return (
@@ -64,7 +65,7 @@ export default function GroupHome() {
         <dl className="mt-6 grid gap-x-10 gap-y-3 text-[15px] sm:grid-cols-3">
           <div><dt className="text-muted">Gift amount</dt><dd>{budgetText(g.budgetMin, g.budgetMax, g.currency)}</dd></div>
           <div><dt className="text-muted">Wishlists due</dt><dd>{formatDate(g.wishlistDeadline)}</dd></div>
-          <div><dt className="text-muted">Names drawn</dt><dd>{formatDate(g.drawDate)}</dd></div>
+          <div><dt className="text-muted">{elephant ? 'Turn order set' : 'Names drawn'}</dt><dd>{formatDate(g.drawDate)}</dd></div>
         </dl>
         {g.notes && <p className="mt-6 max-w-2xl text-[17px] text-muted">{g.notes}</p>}
       </header>
@@ -81,11 +82,14 @@ export default function GroupHome() {
       <div className="mt-12 space-y-12">
         <Notices groupId={id} />
         {g.myStatus === 'active' && <NextSteps g={g} onChanged={refresh} />}
-        {g.myStatus === 'active' && g.matchMode === 'choose' && BEFORE_DRAW.includes(g.state) && <Preferences g={g} />}
+        {g.myStatus === 'active' && elephant && <TurnOrderPanel g={g} />}
+        {g.myStatus === 'active' && !elephant && <RevealSanta g={g} />}
+        {g.myStatus === 'active' && !elephant && g.matchMode === 'choose' && BEFORE_DRAW.includes(g.state) && <Preferences g={g} />}
         {g.podId && g.myStatus === 'active' && <PodPanel g={g} />}
         {!g.podId && g.role === 'organiser' && (
           <OrganiserPanel g={g} dash={dash.data} loading={dash.loading} error={dash.error} onChanged={refresh} />
         )}
+        <ActivityFeed g={g} />
         {!g.podId && g.role === 'participant' && g.myStatus === 'active' && BEFORE_DRAW.includes(g.state) && <LeaveGroup g={g} />}
       </div>
       )}
@@ -162,6 +166,7 @@ function NextSteps({ g, onChanged }: { g: GroupDetail; onChanged: () => Promise<
   const drawn = !BEFORE_DRAW.includes(g.state);
   const r2 = g.state === 'SHOPPING' || g.state === 'DELIVERED';
   const [editing, setEditing] = useState(false);
+  const elephant = g.exchangeType === 'white-elephant';
   const linkCls = 'inline-flex min-h-11 items-center rounded-full bg-surface px-5 text-[15px] font-medium hover:bg-line/60';
 
   return (
@@ -178,6 +183,7 @@ function NextSteps({ g, onChanged }: { g: GroupDetail; onChanged: () => Promise<
           <p className="text-[15px] text-muted">Add {LIMITS.wishlistMin} to {LIMITS.wishlistMax} things you would enjoy.</p>
           <Link to={`/groups/${g.id}/wishlist`} className={linkCls}>{g.myWishlistDone ? 'Edit my wishlist' : 'Write my wishlist'}</Link>
         </Step>
+        {!elephant && (
         <Step n={3} done={drawn} title="See your person">
           {drawn ? (
             <Link to={`/groups/${g.id}/reveal`} className={linkCls}>See who you drew</Link>
@@ -185,7 +191,8 @@ function NextSteps({ g, onChanged }: { g: GroupDetail; onChanged: () => Promise<
             <p className="text-[15px] text-muted">Opens after the draw on {formatDate(g.drawDate)}, or sooner if the organiser runs it.</p>
           )}
         </Step>
-        {r2 && (
+        )}
+        {r2 && !elephant && (
           <Step n={4} title="Messages and gifts">
             <div className="flex flex-wrap gap-3">
               <Link to={`/groups/${g.id}/messages`} className={linkCls}>Anonymous messages</Link>
@@ -248,7 +255,7 @@ function DetailsForm({ groupId, onSaved, onCancel }: { groupId: string; onSaved:
 }
 
 
-/* ---------- preferences (choose your Santa) ---------- */
+/* ---------- preferences (choose your giver) ---------- */
 
 function Preferences({ g }: { g: GroupDetail }) {
   const api = useApi();
@@ -409,7 +416,7 @@ function OrganiserPanel({ g, dash, loading, error, onChanged }: {
   return (
     <>
       <Section title="Organiser dashboard"
-        aside={<p className="text-[14px] text-muted">You never see who drew whom.</p>}>
+        aside={g.exchangeType === 'white-elephant' ? undefined : <p className="text-[14px] text-muted">You never see who drew whom.</p>}>
         <p className="text-[15px]">Where things stand: {STATE_LABEL[g.state]}.</p>
         {loading && <p role="status" className="text-muted">Loading the dashboard…</p>}
         {error && (
@@ -419,13 +426,13 @@ function OrganiserPanel({ g, dash, loading, error, onChanged }: {
           </div>
         )}
         {dash && <Members g={g} dash={dash} onChanged={onChanged} />}
-        {dash && <DrawPanel g={g} dash={dash} onChanged={onChanged} />}
+        {dash && g.exchangeType !== 'white-elephant' && <DrawPanel g={g} dash={dash} onChanged={onChanged} />}
         {dash && <ReportedThreads g={g} dash={dash} onChanged={onChanged} />}
         <LifecyclePanel g={g} onChanged={onChanged} />
         <div className="flex flex-wrap gap-3 pt-2">
           <Button variant="secondary" aria-expanded={panel === 'invite'} onClick={() => toggle('invite')}>Invite people</Button>
           <Button variant="secondary" aria-expanded={panel === 'edit'} onClick={() => toggle('edit')}>Edit group</Button>
-          {!drawn && (
+          {!drawn && g.exchangeType !== 'white-elephant' && (
             <Button variant="secondary" aria-expanded={panel === 'offlimits'} onClick={() => toggle('offlimits')}>Off-limits pairs</Button>
           )}
         </div>
@@ -681,7 +688,7 @@ function DrawPanel({ g, dash, onChanged }: { g: GroupDetail; dash: Dashboard; on
         <div className="mt-4 rounded-2xl bg-bg p-4 text-[15px]">
           <p className="font-medium">Some wishlists are short.</p>
           <p className="text-muted">
-            These people have fewer than {LIMITS.wishlistMin} items: {thin.map((m) => m.displayName).join(', ')}. Their Santa will have less to go on.
+            These people have fewer than {LIMITS.wishlistMin} items: {thin.map((m) => m.displayName).join(', ')}. Their {occasionPreset(g.occasion.toLowerCase()).giver} will have less to go on.
           </p>
         </div>
       )}
@@ -754,7 +761,9 @@ function EditGroup({ g, onSaved }: { g: GroupDetail; onSaved: () => Promise<void
     <form onSubmit={submit} noValidate className="space-y-6">
       {locked && <p className="text-[15px] text-muted">The names are drawn, so only the dates and the note can change now.</p>}
       <GroupFields values={v} errors={errors} lockRules={locked} onChange={(p) => setV((o) => ({ ...o, ...p }))} />
-      <Check label="Allow two people to draw each other" checked={allowReciprocal} disabled={locked} onChange={setAllowReciprocal} />
+      {g.exchangeType !== 'white-elephant' && (
+        <Check label="Allow two people to draw each other" checked={allowReciprocal} disabled={locked} onChange={setAllowReciprocal} />
+      )}
       <Field label="Note for the group" multiline value={notes} onChange={(e) => setNotes(e.target.value)} />
       <div aria-live="polite">{problem && <Notice tone="error">{problem}</Notice>}</div>
       <Button type="submit" busy={busy}>Save changes</Button>
@@ -791,5 +800,184 @@ function EditOffLimits({ g, dash, onSaved }: { g: GroupDetail; dash: Dashboard; 
       <div aria-live="polite">{problem && <Notice tone="error">{problem}</Notice>}</div>
       <Button onClick={() => void save()} busy={busy}>Save pairs</Button>
     </div>
+  );
+}
+
+/* ---------- white elephant turn order ---------- */
+
+function TurnOrderPanel({ g }: { g: GroupDetail }) {
+  const api = useApi();
+  const { session } = useSession();
+  const order = useLoad<TurnOrder>(() => api.getTurnOrder(g.id), [api, g.id]);
+  const members = useLoad(() => (g.role === 'organiser' ? api.getDashboard(g.id) : Promise.resolve(null)), [api, g.id, g.role]);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const activeCount = (members.data?.members ?? []).filter((m) => m.status === 'active').length || g.memberCount;
+  const tooFew = activeCount < LIMITS.minGroupSize;
+  const t = order.data;
+  const mine = t?.myPosition ?? t?.order.find((e) => e.userId === session?.userId)?.position;
+
+  async function set() {
+    setBusy(true);
+    setProblem('');
+    try {
+      await api.setTurnOrder(g.id);
+      await order.reload();
+    } catch (e) {
+      setProblem(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section title="Turn order">
+      {order.loading && <p role="status" className="text-muted">Loading the turn order…</p>}
+      {order.error && (
+        <div className="space-y-3"><Notice tone="error">We could not load the turn order. {order.error}</Notice>
+          <Button variant="secondary" onClick={() => void order.reload()}>Try again</Button></div>
+      )}
+      {t && !t.set && (
+        <div className="space-y-4">
+          <p className="text-[17px]">The turn order has not been set yet.</p>
+          {g.role === 'organiser' && (
+            <>
+              <p className="text-[15px] text-muted">
+                Setting it picks a random order for everyone who has joined. You need at least {LIMITS.minGroupSize} people. {activeCount} so far.
+              </p>
+              <Button disabled={tooFew} busy={busy} onClick={() => void set()}>Set the turn order</Button>
+            </>
+          )}
+        </div>
+      )}
+      {t?.set && (
+        <div className="space-y-4">
+          {mine !== undefined && <p className="text-[19px] font-semibold">You go {ordinal(mine)}</p>}
+          <ol className="divide-y divide-line rounded-3xl bg-surface px-5" aria-label="Turn order">
+            {t.order.map((e) => (
+              <li key={e.userId} className="flex min-h-11 items-center gap-4 py-3">
+                <span className="w-8 text-[15px] text-muted">{e.position}</span>
+                <span className={e.userId === session?.userId ? 'font-semibold' : ''}>
+                  {e.displayName}{e.userId === session?.userId ? ' (you)' : ''}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+      {t && (
+        <div className="space-y-1 text-[15px] text-muted">
+          <p className="font-medium text-fg">How it works</p>
+          <p>
+            On your turn you open a new gift or steal one that is already open. Each gift can be stolen up to {t.stealLimit}{' '}
+            {t.stealLimit === 1 ? 'time' : 'times'}. After that it stays with its owner.
+          </p>
+        </div>
+      )}
+      <div aria-live="polite">{problem && <Notice tone="error">{problem}</Notice>}</div>
+    </Section>
+  );
+}
+
+/* ---------- reveal after the exchange ---------- */
+
+function RevealSanta({ g }: { g: GroupDetail }) {
+  const api = useApi();
+  const giver = occasionPreset(g.occasion.toLowerCase()).giver;
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<SantaReveal | null>(null);
+  const [problem, setProblem] = useState('');
+  if (!g.revealAfterExchange || (g.state !== 'DELIVERED' && g.state !== 'CLOSED')) return null;
+
+  async function reveal() {
+    setBusy(true);
+    setProblem('');
+    try {
+      setResult(await api.getSantaReveal(g.id));
+    } catch (e) {
+      setProblem(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section title={`Your ${giver}`}>
+      <p className="text-[15px] text-muted">The exchange is over. If you want to know who gave to you, you can look now.</p>
+      {!result && <Button variant="secondary" busy={busy} onClick={() => void reveal()}>Reveal my {giver}</Button>}
+      <div aria-live="polite">
+        {result && (result.santaName
+          ? <p className="text-[19px] font-semibold">Your {giver} was {result.santaName}.</p>
+          : <p className="text-[15px] text-muted">This is not available for your group.</p>)}
+        {problem && <Notice tone="error">{problem}</Notice>}
+      </div>
+    </Section>
+  );
+}
+
+/* ---------- activity feed ---------- */
+
+const ANNOUNCE_MAX = 280;
+
+function ActivityFeed({ g }: { g: GroupDetail }) {
+  const api = useApi();
+  const feed = useLoad<ActivityItem[]>(() => api.listActivity(g.id), [api, g.id]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [posted, setPosted] = useState(false);
+  const items = [...(feed.data ?? [])].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime());
+
+  async function post(e: FormEvent) {
+    e.preventDefault();
+    const t = text.trim();
+    if (!t) return setProblem('Write something to share first.');
+    setBusy(true);
+    setProblem('');
+    setPosted(false);
+    try {
+      await api.postAnnouncement(g.id, t);
+      setText('');
+      setPosted(true);
+      await feed.reload();
+    } catch (err) {
+      setProblem(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Section title="Activity">
+      {g.role === 'organiser' && (
+        <form onSubmit={post} noValidate className="space-y-3">
+          <Field label="Announcement" multiline value={text} maxLength={ANNOUNCE_MAX}
+            onChange={(e) => { setText(e.target.value); setPosted(false); }}
+            hint="Shown to everyone in the group. Keep it short." />
+          <p className="text-[14px] text-muted">{text.length} of {ANNOUNCE_MAX} characters</p>
+          <Button type="submit" variant="secondary" busy={busy}>Post announcement</Button>
+          <div aria-live="polite">
+            {posted && <p className="text-ok">Announcement posted.</p>}
+            {problem && <Notice tone="error">{problem}</Notice>}
+          </div>
+        </form>
+      )}
+      {feed.loading && <p role="status" className="text-muted">Loading activity…</p>}
+      {feed.error && (
+        <div className="space-y-3"><Notice tone="error">We could not load the activity. {feed.error}</Notice>
+          <Button variant="secondary" onClick={() => void feed.reload()}>Try again</Button></div>
+      )}
+      {feed.data && items.length === 0 && <Empty title="Nothing has happened yet">News about your group will show up here.</Empty>}
+      {items.length > 0 && (
+        <ul className="divide-y divide-line" aria-label="Recent activity">
+          {items.map((a) => (
+            <li key={a.id} className="py-3">
+              <p className="text-[15px]">{a.text}</p>
+              <p className="text-[14px] text-muted"><time dateTime={a.at}>{relativeTime(a.at)}</time></p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
   );
 }

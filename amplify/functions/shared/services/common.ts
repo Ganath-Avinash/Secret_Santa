@@ -1,4 +1,4 @@
-import type { NoticeKind } from '../../../../src/domain/types';
+import type { ActivityKind, NoticeKind } from '../../../../src/domain/types';
 import { conflict, forbidden, HttpError, notFound } from '../errors';
 import { groupPk, keyOf, PREFIX, ratePk, SK } from '../keys';
 import { asItem, type MemberItem, type MetaItem } from '../model';
@@ -139,3 +139,17 @@ export async function bestEffort(deps: Deps, event: string, fn: () => Promise<un
 
 export const dateOf = (iso: string): string => iso.slice(0, 10);
 export const addDays = (date: string, days: number): string => new Date(Date.parse(`${date.slice(0, 10)}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Phase B activity item (ACTIVITY#time#id). Text is written by the caller and must never mention a match, giver or receiver;
+ * the group page shows it to every member.
+ */
+export function activityItem(deps: Deps, groupId: string, kind: ActivityKind, text: string, userId?: string): Item {
+  const at = deps.now().toISOString();
+  const id = deps.newId();
+  /** `userId` marks items that name a member, so deleting that account can remove them. */
+  return { PK: groupPk(groupId), SK: SK.activity(at, id), id, at, kind, text, ...(userId ? { userId } : {}) };
+}
+
+export const addActivity = (deps: Deps, groupId: string, kind: ActivityKind, text: string, userId?: string): Promise<void> =>
+  bestEffort(deps, 'activity.write_failed', () => deps.store.put(activityItem(deps, groupId, kind, text, userId)));

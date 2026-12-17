@@ -8,7 +8,7 @@ import type { MessageItem } from '../../../src/domain/types';
 
 const api = {
   listMessages: vi.fn(), sendMessage: vi.fn(), reportMessage: vi.fn(), sendNudge: vi.fn(),
-  thankYou: vi.fn(), getReceivedGift: vi.fn(),
+  thankYou: vi.fn(), getReceivedGift: vi.fn(), getGroup: vi.fn(),
 };
 vi.mock('../../../src/app/session', () => ({ useApi: () => api }));
 import Messages from '../../../src/features/messages';
@@ -26,6 +26,7 @@ function setup() {
 
 beforeEach(() => {
   Object.values(api).forEach((f) => f.mockReset());
+  api.getGroup.mockResolvedValue({ id: 'g1', occasion: 'christmas' });
   api.listMessages.mockResolvedValue(msgs);
   api.getReceivedGift.mockResolvedValue({ status: 'purchased' });
   api.sendMessage.mockResolvedValue(undefined);
@@ -92,5 +93,19 @@ describe('Messages', () => {
     setup();
     expect(await screen.findByText('Network down')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('uses the occasion wording', async () => {
+    api.getGroup.mockResolvedValue({ id: 'g1', occasion: 'hanukkah' });
+    setup();
+    expect(await screen.findByText('You write as their Hanukkah Harry')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'From your Hanukkah Harry' })).toBeInTheDocument();
+  });
+
+  it('shows an in-person notice for white elephant', async () => {
+    api.getGroup.mockResolvedValue({ id: 'g1', occasion: 'christmas', exchangeType: 'white-elephant' });
+    setup();
+    expect(await screen.findByText(/played in person/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Back to group' })).toHaveAttribute('href', '/groups/g1');
   });
 });

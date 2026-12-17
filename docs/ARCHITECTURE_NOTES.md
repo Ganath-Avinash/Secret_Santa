@@ -122,3 +122,8 @@ Earlier releases:
 - That the Node 22 runtime's bundled AWS SDK matches the SDK versions in `package.json`.
 - Account limits and quotas (Lambda concurrency, KMS request rates, API Gateway throttle quotas). Check them in your account.
 - What the check covers instead: the CDK template is synthesised and asserted in `tests/backend/infra.test.ts`, the full Amplify backend synthesises with real esbuild bundling, and all handler logic runs against an in-memory DynamoDB and KMS fake.
+
+Phase B (exchange types):
+- Activity items live at `ACTIVITY#time#id` in the group partition, are readable by members, and hold no assignment data (a test scans the text). Items that name a member carry `userId` so account deletion removes them.
+- White elephant has no draw: `POST /draw` answers INVALID (the scheduled draw skips it). The organiser sets a random turn order once; a conditional write (`TURNORDER` item absent, group version and state unchanged) moves the group to DRAWN.
+- `GET santa-reveal` reads `GETSFROM` only for secret-santa groups with `revealAfterExchange` in DELIVERED or CLOSED, decrypting with the caller's own KMS encryption context; otherwise it returns `{santaName:null}` without any decrypt. Unverified against real KMS and DynamoDB.

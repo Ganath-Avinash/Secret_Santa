@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom';
 import { Button, Card, Field, Loading, Notice, Page } from '../../components';
 import { useApi } from '../../app/session';
 import type { GiftStatus, GiftView, ReceivedGiftView } from '../../domain/types';
+import { InPersonNotice, useGroupInfo } from './occasion';
+import type { Wording } from './occasion';
 
 const MAX_PROOF_BYTES = 2 * 1024 * 1024;
 
@@ -106,7 +108,7 @@ function PurchaseForm({ id, gift, onDone }: { id: string; gift: GiftView; onDone
   );
 }
 
-function CancelFlow({ id, onDone }: { id: string; onDone: (g: GiftView, text: string) => void }) {
+function CancelFlow({ id, onDone, w }: { id: string; onDone: (g: GiftView, text: string) => void; w: Wording }) {
   const api = useApi();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState('');
@@ -122,7 +124,7 @@ function CancelFlow({ id, onDone }: { id: string; onDone: (g: GiftView, text: st
     setBusy(true); setMsg(null);
     try {
       const g = await api.cancelOrder(id, { message: message.trim(), revealIdentity: reveal });
-      onDone(g, 'Your order is cancelled and your message was sent. You are still their Secret Santa, so you can send a new gift.');
+      onDone(g, `Your order is cancelled and your message was sent. You are still their ${w.giver}, so you can send a new gift.`);
     } catch (x) {
       setMsg({ tone: 'error', text: errText(x) });
     } finally {
@@ -154,7 +156,7 @@ function CancelFlow({ id, onDone }: { id: string; onDone: (g: GiftView, text: st
   );
 }
 
-function LeaveFlow({ id }: { id: string }) {
+function LeaveFlow({ id, w }: { id: string; w: Wording }) {
   const api = useApi();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -177,8 +179,8 @@ function LeaveFlow({ id }: { id: string }) {
     <Card className="space-y-3">
       <h2 className="text-[22px]">Need to step out?</h2>
       <p className="text-muted">
-        If you step out, the group is rearranged so everyone still has a Secret Santa. The person you were giving to is only told that their
-        Secret Santa was updated. They are not told who the old Santa was.
+        If you step out, the group is rearranged so everyone still has a {w.giver}. The person you were giving to is only told that their
+        {w.giver} was updated. They are not told who the old {w.short} was.
       </p>
       {!confirm
         ? <Button variant="secondary" onClick={() => setConfirm(true)}>I can no longer take part</Button>
@@ -193,7 +195,7 @@ function LeaveFlow({ id }: { id: string }) {
   );
 }
 
-function ReceiverSection({ id }: { id: string }) {
+function ReceiverSection({ id, w }: { id: string; w: Wording }) {
   const api = useApi();
   const [g, setG] = useState<ReceivedGiftView | null>(null);
   const [err, setErr] = useState('');
@@ -232,14 +234,14 @@ function ReceiverSection({ id }: { id: string }) {
               {g.cancelApology.santaName && <p className="text-muted">From {g.cancelApology.santaName}</p>}
             </div>
           )}
-          {g.status === 'not_started' && !g.cancelApology && <p className="text-muted">Your Secret Santa has not marked a purchase yet. Nothing to do for now.</p>}
-          {g.status === 'cancelled' && <p>The order was cancelled. Your Secret Santa may send a new gift.</p>}
+          {g.status === 'not_started' && !g.cancelApology && <p className="text-muted">Your {w.giver} has not marked a purchase yet. Nothing to do for now.</p>}
+          {g.status === 'cancelled' && <p>The order was cancelled. Your {w.giver} may send a new gift.</p>}
           {g.status === 'purchased' && <p>Your gift is on its way.{g.expectedBy ? ` Expected by ${fmt(g.expectedBy)}.` : ''}</p>}
           {g.status === 'delivered' && <p>You marked this gift as received.</p>}
           {g.proofDataUrl && (
             <figure className="space-y-2">
-              <img src={g.proofDataUrl} alt="Order screenshot shared by your Secret Santa" className="max-h-72 rounded-2xl border border-line" />
-              <figcaption className="text-[14px] text-muted">Shared by your Secret Santa. Only you can see this.</figcaption>
+              <img src={g.proofDataUrl} alt={`Order screenshot shared by your ${w.giver}`} className="max-h-72 rounded-2xl border border-line" />
+              <figcaption className="text-[14px] text-muted">Shared by your {w.giver}. Only you can see this.</figcaption>
             </figure>
           )}
           {g.status === 'purchased' && <Button busy={busy} onClick={() => void confirmIt()}>I received it</Button>}
@@ -253,6 +255,7 @@ function ReceiverSection({ id }: { id: string }) {
 export default function Gift() {
   const { id = '' } = useParams();
   const api = useApi();
+  const { ready, w, inPerson } = useGroupInfo(id);
   const [gift, setGift] = useState<GiftView | null>(null);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState<Msg>(null);
@@ -263,6 +266,9 @@ export default function Gift() {
   useEffect(() => { void load(); }, [load]);
 
   const done = (g: GiftView, text: string) => { setGift(g); setMsg({ tone: 'ok', text }); };
+
+  if (!ready) return <Page title="Your gift"><Loading label="Loading your gift" /></Page>;
+  if (inPerson) return <InPersonNotice id={id} title="Your gift" />;
 
   return (
     <Page title="Your gift" lead="Track the gift you are giving, and see the one coming to you.">
@@ -289,14 +295,14 @@ export default function Gift() {
               {gift.status !== 'delivered' && (
                 <Card className="space-y-6">
                   <PurchaseForm key={gift.status + (gift.purchasedAt ?? '')} id={id} gift={gift} onDone={done} />
-                  {gift.status === 'purchased' && <CancelFlow id={id} onDone={done} />}
+                  {gift.status === 'purchased' && <CancelFlow id={id} onDone={done} w={w} />}
                 </Card>
               )}
-              {gift.status !== 'delivered' && <LeaveFlow id={id} />}
+              {gift.status !== 'delivered' && <LeaveFlow id={id} w={w} />}
             </>
           )}
         </section>
-        <ReceiverSection id={id} />
+        <ReceiverSection id={id} w={w} />
       </div>
     </Page>
   );

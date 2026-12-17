@@ -4,7 +4,7 @@ import { groupPk, keyOf, PREFIX, SK } from '../keys';
 import { asItem, isDrawnState, type GetsFromItem } from '../model';
 import { cond, type Deps, type Item, type Request, type WriteOp } from '../ports';
 import * as v from '../validate';
-import { decryptFor, noticeItem, NOTICE_TEXT, queryPrefix, requireMember } from './common';
+import { addActivity, decryptFor, noticeItem, NOTICE_TEXT, queryPrefix, requireMember } from './common';
 
 export const toWishItem = (i: Item): WishItem => {
   const w: WishItem = { id: String(i.itemId), title: String(i.title) };
@@ -27,7 +27,7 @@ export async function getWishlist(deps: Deps, req: Request) {
 
 export async function saveWishlist(deps: Deps, req: Request) {
   const groupId = v.idParam(req.params.id);
-  const { meta } = await requireMember(deps, groupId, req.userId);
+  const { meta, member } = await requireMember(deps, groupId, req.userId);
   if (meta.state === 'CLOSED') throw conflict('This group is closed.');
   const items = v.wishlist(v.asObject(req.body).items, deps.newId);
   const existing = await queryPrefix(deps, groupId, PREFIX.wishOf(req.userId), ['SK']);
@@ -48,6 +48,7 @@ export async function saveWishlist(deps: Deps, req: Request) {
     if (e instanceof ConditionFailedError) throw conflict('The group changed. Reload and try again.');
     throw e;
   }
+  if (existing.length === 0) await addActivity(deps, groupId, 'wishlist_ready', `${member.displayName} added a wishlist.`, req.userId);
   // The first saved wishlist moves the group on (state machine, SDD 4.3).
   if (meta.state === 'DRAFT' || meta.state === 'OPEN') {
     try {
