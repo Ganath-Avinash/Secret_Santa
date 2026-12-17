@@ -1,0 +1,38 @@
+/* Design tokens. Tier 1: raw values. Tier 2: semantic, rewritten at runtime by src/weather (Phase 1).
+   Channels are space-separated RGB so Tailwind alpha works. */
+:root {
+  /* tier 1: palette */
+  --ink: 15 27 61;            /* #0F1B3D navy */
+  --snow: 255 255 255;
+  --accent: 29 78 216;        /* #1D4ED8 mono labels, data */
+  --go: 10 125 51;            /* #0A7D33 status / confirm */
+  --night-top: 11 19 48;      /* #0B1330 */
+  --night-bottom: 27 43 94;   /* #1B2B5E */
+  --aurora-green: 61 245 160;
+  --aurora-violet: 139 108 255;
+
+  /* tier 2: semantic, weather driven (defaults = clear day) */
+  --sky-top: 169 216 245;     /* #A9D8F5 */
+  --sky-bottom: 227 243 252;  /* #E3F3FC */
+  --night: 0;                 /* 0 day .. 1 night, set by weather engine */
+  --text: var(--ink);         /* flips to snow at night, set by weather engine */
+  --text-outline: 255 255 255;
+
+  /* type scale (clamp = fluid) */
+  --fs-display: clamp(3rem, 9vw, 7.5rem);
+  --fs-h2: clamp(1.75rem, 3.5vw, 2.75rem);
+  --fs-body: 1.125rem;
+  --fs-label: 0.8125rem;
+
+  /* space + shape (4px pixel grid) */
+  --px: 4px;
+  --space-section: clamp(4rem, 9vw, 8rem);
+  --radius: 4px;
+  --maxw: 72rem;
+
+  /* motion */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur-ui: 240ms;
+  --dur-weather: 4000ms;
+}
