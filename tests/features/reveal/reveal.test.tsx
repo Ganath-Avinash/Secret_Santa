@@ -50,4 +50,19 @@ describe('reveal', () => {
     draw();
     expect(await screen.findByText('Boom')).toBeTruthy();
   });
+
+  it('uses the occasion wording', async () => {
+    api.getGroup.mockResolvedValue({ ...group, occasion: 'eid' });
+    api.getReveal.mockResolvedValue({ receiverName: 'Priya', address: 'x', wishlist: [] });
+    draw();
+    expect(await screen.findByText('You are the Secret Eidi for')).toBeTruthy();
+  });
+
+  it('shows an in-person notice for white elephant', async () => {
+    api.getGroup.mockResolvedValue({ ...group, exchangeType: 'white-elephant' });
+    draw();
+    expect(await screen.findByText(/played in person/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to group' }).getAttribute('href')).toBe('/groups/g1');
+    expect(api.getReveal).not.toHaveBeenCalled();
+  });
 });

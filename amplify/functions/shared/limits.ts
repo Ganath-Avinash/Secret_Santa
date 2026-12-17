@@ -34,3 +34,10 @@ export const RELEASE3 = {
 
 /** Phase A. Item cap comes from PERSONAL_LIST_MAX_ITEMS in the shared domain types. */
 export const PHASE_A = { maxLists: 20, maxFollowing: 100, maxBirthdayDays: 366, defaultBirthdayDays: 30, titleMax: 80 } as const;
+
+/** Phase B. */
+export const DEFAULT_STEAL_LIMIT = 3;
+export const MAX_STEAL_LIMIT = 10;
+export const ANNOUNCEMENT_MAX = 280;
+export const MIN_TURN_ORDER_MEMBERS = 3;
+export const ACTIVITY_PAGE = 100;

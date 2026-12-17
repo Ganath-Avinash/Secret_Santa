@@ -5,7 +5,7 @@
  * giver or another member's match. Demo passwords are stored in plain text here because this is a mock.
  */
 import type {
-  FollowedWishlist, GiftGuide, PersonalWishlist, SharedWishlistView, UpcomingBirthday, WishTheme, WishVisibility,
+  ActivityItem, SantaReveal, TurnOrder, FollowedWishlist, GiftGuide, PersonalWishlist, SharedWishlistView, UpcomingBirthday, WishTheme, WishVisibility,
   GiftIdeas, GroupMemberLite, PodJoinInput, PodSummary, Preferences,
   CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupState, GroupSummary, GiftView, MembershipInput,
   MessageItem, Notice, NoticeKind, Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem,
@@ -77,6 +77,10 @@ const toPairs = (gives: Record<UserId, UserId>): Pair[] => Object.entries(gives)
 const allOff = (r: GroupRec): Array<[UserId, UserId]> => [...r.offLimits, ...(r.blocks ?? [])];
 const DAY_MS = 86_400_000;
 const isoDay = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+function addActivity(r: GroupRec, kind: ActivityItem['kind'], body: string): void {
+  (r.activity ??= []).push({ id: newId('a'), at: new Date().toISOString(), kind, text: body });
+}
 
 function notify(db: Db, userId: UserId, groupId: GroupId, kind: NoticeKind, body: string): void {
   db.notices.push({ id: newId('n'), userId, groupId, kind, createdAt: new Date().toISOString(), read: false, text: body });
@@ -330,6 +334,7 @@ function executeDraw(db: Db, r: GroupRec): DrawResult {
   r.gifts = {};
   r.group.state = 'DRAWN';
   r.group.version += 1;
+  addActivity(r, 'draw_done', 'The draw is done. Everyone can now open their reveal.');
   for (const uid of ids) notify(db, uid, r.group.id, 'DRAW_READY', 'The draw is done. Open the reveal to see who you are giving to.');
   return { ok: true };
 }
@@ -416,6 +421,13 @@ export function purgeExpired(now: Date = new Date()): number {
 export function tick(now: Date = new Date()): void {
   const db = loadDb();
   if (runTick(db, now)) saveDb(db);
+}
+
+function turnOrderOf(r: GroupRec, uid: UserId): TurnOrder {
+  const ids = r.turnOrder ?? [];
+  const order = ids.map((userId, i) => ({ position: i + 1, userId, displayName: r.members[userId]?.displayName ?? 'Member' }));
+  const mine = ids.indexOf(uid);
+  return { set: ids.length > 0, order, stealLimit: r.group.stealLimit ?? 3, ...(mine >= 0 ? { myPosition: mine + 1 } : {}) };
 }
 
 function detail(r: GroupRec, uid: UserId): GroupDetail {
@@ -540,6 +552,13 @@ export function createMockApi(): SantaApi {
         const wd = isoDate(input.wishlistDeadline, 'Wishlist deadline');
         const dd = isoDate(input.drawDate, 'Draw date');
         if (Date.parse(wd) > Date.parse(dd)) throw bad('The wishlist deadline must be on or before the draw date.');
+        if (input.exchangeType !== undefined && input.exchangeType !== 'secret-santa' && input.exchangeType !== 'white-elephant') throw bad('Exchange type must be secret-santa or white-elephant.');
+        const exchangeType = input.exchangeType ?? 'secret-santa';
+        let stealLimit: number | undefined;
+        if (exchangeType === 'white-elephant') {
+          stealLimit = input.stealLimit ?? 3;
+          if (!Number.isInteger(stealLimit) || stealLimit < 1 || stealLimit > 5) throw bad('The steal limit must be a whole number from 1 to 5.');
+        }
         const id = newId('g');
         let code = newInviteCode();
         while (Object.values(db.groups).some((g) => g.group.inviteCode === code)) code = newInviteCode();
@@ -547,8 +566,9 @@ export function createMockApi(): SantaApi {
           id, name, budgetMin: input.budgetMin, budgetMax: input.budgetMax, currency: input.currency, wishlistDeadline: wd, drawDate: dd,
           state: 'DRAFT', organiserId: u.id, allowReciprocal: !!input.allowReciprocal, occasion: input.occasion?.trim() || 'Secret Santa',
           inviteCode: code, version: 1, matchMode: input.matchMode === 'choose' ? 'choose' : 'random',
+          exchangeType, revealAfterExchange: input.revealAfterExchange === true, ...(stealLimit !== undefined ? { stealLimit } : {}),
         };
-        const rec: GroupRec = { group, members: {}, wishlists: {}, offLimits: [], gives: {}, gifts: {}, threads: [], messages: [], invitedEmails: [] };
+        const rec: GroupRec = { group, members: {}, wishlists: {}, offLimits: [], gives: {}, gifts: {}, threads: [], messages: [], invitedEmails: [], activity: [] };
         rec.members[u.id] = {
           userId: u.id, displayName: u.name, address: '', status: 'active', participates: input.organiserParticipates !== false,
           joinedAt: new Date().toISOString(),
@@ -646,6 +666,7 @@ export function createMockApi(): SantaApi {
           ...(u.phone ? { phone: u.phone } : {}),
         };
         if (r.group.state === 'DRAFT') r.group.state = 'OPEN';
+        addActivity(r, 'joined', `${u.name} joined the group.`);
         return { groupId: r.group.id };
       });
     },
@@ -746,6 +767,10 @@ export function createMockApi(): SantaApi {
         const clean = cleanWishlist(items);
         const prev = r.wishlists[u.id];
         r.wishlists[u.id] = clean;
+        if (validWishlist(clean) && !(r.wishlistAnnounced ??= []).includes(u.id)) {
+          r.wishlistAnnounced.push(u.id);
+          addActivity(r, 'wishlist_ready', `${m.displayName} finished their wishlist.`);
+        }
         if (r.group.state === 'OPEN') r.group.state = 'WISHLISTS';
         if (isDrawn(r.group.state) && JSON.stringify(prev) !== JSON.stringify(clean)) {
           const giver = giverOf(r, u.id);
@@ -762,6 +787,7 @@ export function createMockApi(): SantaApi {
     async runDraw(id): Promise<DrawResult> {
       return write((db) => {
         const { r } = organiserCtx(db, id);
+        if (r.group.exchangeType === 'white-elephant') throw bad('This exchange has no private matches. Set the turn order instead.');
         if (isDrawn(r.group.state)) throw new ApiError('CONFLICT', 'The draw has already run.');
         const parts = participants(r);
         if (parts.length < LIMITS.minGroupSize) {
@@ -1040,6 +1066,7 @@ export function createMockApi(): SantaApi {
         r.group.version += 1;
         r.closedAt = now.toISOString();
         r.deleteAddressesAt = new Date(now.getTime() + 30 * DAY_MS).toISOString();
+        addActivity(r, 'group_closed', 'The organiser closed this group.');
       });
     },
     async startNextRound(id) {
@@ -1319,6 +1346,59 @@ export function createMockApi(): SantaApi {
     },
     async getGiftGuides(): Promise<GiftGuide[]> {
       return sampleGuides();
+    },
+
+    /* ----- Phase B ----- */
+    async listActivity(id): Promise<ActivityItem[]> {
+      return read((db) => {
+        const { r } = activeCtx(db, id);
+        return clone([...(r.activity ?? [])].reverse());
+      });
+    },
+    async postAnnouncement(id, body) {
+      write((db) => {
+        const { r } = organiserCtx(db, id);
+        notClosed(r);
+        addActivity(r, 'announcement', text(body, 'Announcement', 1, 280));
+      });
+    },
+    async setTurnOrder(id): Promise<TurnOrder> {
+      return write((db) => {
+        const { r } = organiserCtx(db, id);
+        if (r.group.exchangeType !== 'white-elephant') throw bad('Only a white elephant exchange has a turn order.');
+        notClosed(r);
+        if (r.turnOrder) throw new ApiError('CONFLICT', 'The turn order is already set.');
+        const parts = participants(r);
+        if (parts.length < LIMITS.minGroupSize) throw bad(`At least ${LIMITS.minGroupSize} people are needed, and ${parts.length} have joined.`);
+        const order = parts.map((p) => p.userId);
+        for (let i = order.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [order[i], order[j]] = [order[j]!, order[i]!];
+        }
+        r.turnOrder = order;
+        r.group.state = 'DRAWN';
+        r.group.version += 1;
+        addActivity(r, 'turn_order_set', 'The turn order is set. Check your position in the group.');
+        for (const uid of order) notify(db, uid, r.group.id, 'DRAW_READY', 'The turn order is set. Open the group to see when you go.');
+        return turnOrderOf(r, r.group.organiserId);
+      });
+    },
+    async getTurnOrder(id): Promise<TurnOrder> {
+      return read((db) => {
+        const { u, r } = activeCtx(db, id);
+        if (r.group.exchangeType !== 'white-elephant') throw bad('Only a white elephant exchange has a turn order.');
+        return turnOrderOf(r, u.id);
+      });
+    },
+    async getSantaReveal(id): Promise<SantaReveal> {
+      return read((db) => {
+        const { u, r } = activeCtx(db, id);
+        const over = r.group.state === 'DELIVERED' || r.group.state === 'CLOSED';
+        if (r.group.exchangeType === 'white-elephant' || r.group.revealAfterExchange !== true || !over) return { santaName: null };
+        const giver = giverOf(r, u.id);
+        const gm = giver ? r.members[giver] : undefined;
+        return { santaName: gm ? gm.displayName : null };
+      });
     },
   };
   return api;

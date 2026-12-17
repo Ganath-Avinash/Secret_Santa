@@ -3,13 +3,14 @@ import { useParams } from 'react-router-dom';
 import { Button, Card, Empty, Field, Loading, Notice, Page } from '../../components';
 import { useApi } from '../../app/session';
 import { LIMITS } from '../../domain/types';
+import { InPersonNotice, useGroupInfo } from '../gift/occasion';
+import type { Wording } from '../gift/occasion';
 import type { MessageItem } from '../../domain/types';
 
 const INPUT = 'min-h-11 w-full rounded-xl border border-line bg-bg px-4 py-3 text-[17px] text-fg placeholder:text-muted/70 focus:border-accent';
 
 type Tab = 'to' | 'from';
 
-const CLOSED_TEXT = 'This conversation was closed because your Santa changed.';
 
 function errText(e: unknown): string {
   return e instanceof Error && e.message ? e.message : 'Something went wrong. Please try again.';
@@ -43,14 +44,14 @@ function Bubble({ m, onReport, reported }: { m: MessageItem; onReport?: (id: str
   );
 }
 
-function Thread({ items, onReport, reported }: { items: MessageItem[]; onReport?: (id: string) => void; reported: Set<string> }) {
+function Thread({ items, onReport, reported, w }: { items: MessageItem[]; onReport?: (id: string) => void; reported: Set<string>; w: Wording }) {
   const open = items.filter((m) => !m.closed);
   const closed = items.filter((m) => m.closed);
   return (
     <div className="space-y-6">
       {closed.length > 0 && (
         <section aria-label="Closed conversation" className="space-y-3 opacity-80">
-          <p className="rounded-2xl bg-bg px-4 py-3 text-[15px] text-muted">{CLOSED_TEXT} You can read it, but not reply.</p>
+          <p className="rounded-2xl bg-bg px-4 py-3 text-[15px] text-muted">This conversation was closed because your {w.short} changed. You can read it, but not reply.</p>
           <ul className="space-y-3">
             {closed.map((m) => <Bubble key={m.id} m={m} reported={reported.has(m.id)} />)}
           </ul>
@@ -112,6 +113,7 @@ function Composer({ label, send, placeholder }: { label: string; send: (body: st
 export default function Messages() {
   const { id = '' } = useParams();
   const api = useApi();
+  const { ready, w, inPerson } = useGroupInfo(id);
   const [tab, setTab] = useState<Tab>('to');
   const [items, setItems] = useState<MessageItem[] | null>(null);
   const [loadErr, setLoadErr] = useState('');
@@ -171,7 +173,7 @@ export default function Messages() {
     try {
       await api.thankYou(id, body);
       setThanked(true);
-      setThanksMsg({ tone: 'ok', text: 'Thank you sent. Your Santa stays anonymous.' });
+      setThanksMsg({ tone: 'ok', text: `Thank you sent. Your ${w.short} stays anonymous.` });
     } catch (x) {
       setThanksMsg({ tone: 'error', text: errText(x) });
     } finally {
@@ -179,10 +181,13 @@ export default function Messages() {
     }
   }
 
+  if (!ready) return <Page title="Messages"><Loading label="Loading messages" /></Page>;
+  if (inPerson) return <InPersonNotice id={id} title="Messages" />;
+
   const toItems = (items ?? []).filter(inToThread);
   const fromItems = (items ?? []).filter(inFromThread);
   const canReply = fromItems.some((m) => !m.closed && !m.mine);
-  const tabs: Array<[Tab, string]> = [['to', 'To the person you give to'], ['from', 'From your Secret Santa']];
+  const tabs: Array<[Tab, string]> = [['to', 'To the person you give to'], ['from', `From your ${w.giver}`]];
 
   return (
     <Page title="Messages" lead="Talk without names. The app passes each message along, so nobody sees who wrote it.">
@@ -213,10 +218,10 @@ export default function Messages() {
       {items !== null && tab === 'to' && (
         <section role="tabpanel" id="panel-to" aria-labelledby="tab-to" className="space-y-6">
           <Card className="space-y-4">
-            <h2 className="text-[22px]">You write as their Secret Santa</h2>
+            <h2 className="text-[22px]">You write as their {w.giver}</h2>
             {toItems.length === 0
-              ? <Empty title="No messages yet">Say hello, or ask a question. They will see it as "From your Secret Santa".</Empty>
-              : <Thread items={toItems} onReport={report} reported={reported} />}
+              ? <Empty title="No messages yet">Say hello, or ask a question. They will see it as "From your {w.giver}".</Empty>
+              : <Thread items={toItems} onReport={report} reported={reported} w={w} />}
             <Composer
               label="Your message"
               placeholder="Keep it kind and short"
@@ -237,17 +242,17 @@ export default function Messages() {
       {items !== null && tab === 'from' && (
         <section role="tabpanel" id="panel-from" aria-labelledby="tab-from" className="space-y-6">
           <Card className="space-y-4">
-            <h2 className="text-[22px]">Messages from your Secret Santa</h2>
+            <h2 className="text-[22px]">Messages from your {w.giver}</h2>
             {fromItems.length === 0
-              ? <Empty title="Nothing yet">When your Secret Santa writes, it will show up here. You will not see their name.</Empty>
-              : <Thread items={fromItems} onReport={report} reported={reported} />}
+              ? <Empty title="Nothing yet">When your {w.giver} writes, it will show up here. You will not see their name.</Empty>
+              : <Thread items={fromItems} onReport={report} reported={reported} w={w} />}
             {canReply
               ? <Composer label="Your reply" send={async (body) => { await api.sendMessage(id, body, 'receiver'); await load(); }} />
               : fromItems.length > 0 && <p className="text-muted">There is nothing open to reply to.</p>}
           </Card>
           <Card className="space-y-3">
             <h2 className="text-[22px]">Say thank you</h2>
-            <p className="text-muted">You can send one thank you after your gift has arrived. Your Santa will not learn who you thanked them as.</p>
+            <p className="text-muted">You can send one thank you after your gift has arrived. Your {w.short} will not learn who you thanked them as.</p>
             {thanked ? null : delivered ? (
               <form onSubmit={sayThanks} className="space-y-3">
                 <Field

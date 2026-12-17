@@ -12,6 +12,7 @@ import { getMe, updateMe } from './services/profile';
 import { searchGroupProducts, searchProducts } from './services/products';
 import { getReveal, listNotices, markNoticeRead } from './services/reveal';
 import { createMyWishlist, deleteMyWishlist, followWishlist, getFollowed, getGiftGuides, listFollowing, listMyWishlists, unfollowWishlist, updateMyWishlist, upcomingBirthdays, viewShared, viewSharedPublic } from './services/personal';
+import { getSantaReveal, getTurnOrder, listActivity, postAnnouncement, setTurnOrder } from './services/exchange';
 import { getWishlist, saveWishlist } from './services/wishlist';
 
 /** Routes for the `api` lambda. Does not import the draw or repair engines. */
@@ -26,4 +27,6 @@ export const API_IMPLEMENTATIONS: Record<string, Impl> = {
   // Phase A
   listMyWishlists, createMyWishlist, updateMyWishlist, deleteMyWishlist, viewSharedPublic, viewShared, followWishlist, unfollowWishlist,
   listFollowing, getFollowed, upcomingBirthdays, getGiftGuides,
+  // Phase B
+  listActivity, postAnnouncement, setTurnOrder, getTurnOrder, getSantaReveal,
 };

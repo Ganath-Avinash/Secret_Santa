@@ -158,3 +158,15 @@ export function birthday(v: unknown): string {
   if (!m || month < 1 || month > 12 || day < 1 || day > DAYS_IN_MONTH[month - 1]!) throw invalid('birthday must be a real date as MM-DD, for example 03-27.');
   return v as string;
 }
+
+export function intRange(v: unknown, field: string, min: number, max: number): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) throw invalid(`${field} must be a whole number from ${min} to ${max}.`);
+  return v;
+}
+
+/** Plain text only: angle brackets are refused, so no tag can ever be stored. */
+export function plainText(v: unknown, field: string, max: number): string {
+  const s = text(v, field, { max });
+  if (/[<>]/.test(s)) throw invalid(`${field} cannot contain HTML.`);
+  return s;
+}

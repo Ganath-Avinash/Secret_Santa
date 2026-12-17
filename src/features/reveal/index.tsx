@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useApi } from '../../app/session';
 import { Button, Card, Empty, Loading, Notice, Page } from '../../components';
 import type { GroupDetail, Reveal as RevealData } from '../../domain/types';
+import { InPersonNotice, wordingFor } from '../gift/occasion';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Please try again.');
 function dateText(iso: string) {
@@ -40,9 +41,9 @@ export default function RevealScreen() {
     setLoading(true);
     setError('');
     try {
-      const [g, r] = await Promise.all([api.getGroup(id), api.getReveal(id)]);
+      const g = await api.getGroup(id);
       setGroup(g);
-      setReveal(r);
+      setReveal(g.exchangeType === 'white-elephant' ? null : await api.getReveal(id));
     } catch (e) {
       setError(errText(e));
     } finally {
@@ -60,6 +61,7 @@ export default function RevealScreen() {
       </Page>
     );
   }
+  if (group?.exchangeType === 'white-elephant') return <InPersonNotice id={id} title="Your reveal" />;
   if (!reveal) {
     return (
       <Page title="Your reveal" narrow>
@@ -76,7 +78,7 @@ export default function RevealScreen() {
       <style>{css}</style>
       <div className="space-y-8">
         <Card className="rv-card text-center">
-          <p className="text-[15px] text-muted">You are the Secret Santa for</p>
+          <p className="text-[15px] text-muted">You are the {wordingFor(group?.occasion).giver} for</p>
           <h1 className="rv-name mt-2 text-[34px] sm:text-[44px]">{reveal.receiverName}</h1>
           <p className="mt-3 text-[15px] font-medium">Only you can see this person.</p>
         </Card>

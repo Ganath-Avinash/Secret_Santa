@@ -1,5 +1,5 @@
-import type { Group, GroupState, MatchMode, MemberStatus, Role } from '../../../src/domain/types';
-import { DRAWN_STATES, PRE_DRAW_STATES } from './limits';
+import type { ExchangeType, Group, GroupState, MatchMode, MemberStatus, Role } from '../../../src/domain/types';
+import { DEFAULT_STEAL_LIMIT, DRAWN_STATES, PRE_DRAW_STATES } from './limits';
 import type { Item } from './ports';
 
 export interface MetaItem extends Item {
@@ -24,6 +24,10 @@ export interface MetaItem extends Item {
   podId?: string;
   previousGroupId?: string;
   closedAt?: string;
+  /** Phase B. Missing on older groups: secret-santa, no reveal. */
+  exchangeType?: ExchangeType;
+  revealAfterExchange?: boolean;
+  stealLimit?: number;
 }
 
 export interface MemberItem extends Item {
@@ -72,6 +76,9 @@ export function toGroup(m: MetaItem, forOrganiser: boolean): Group {
     version: m.version,
   };
   g.matchMode = m.matchMode ?? 'random';
+  g.exchangeType = m.exchangeType ?? 'secret-santa';
+  g.revealAfterExchange = m.revealAfterExchange ?? false;
+  if (g.exchangeType === 'white-elephant') g.stealLimit = m.stealLimit ?? DEFAULT_STEAL_LIMIT;
   if (m.podId) g.podId = m.podId;
   if (m.previousGroupId) g.previousGroupId = m.previousGroupId;
   if (m.notes) g.notes = m.notes;

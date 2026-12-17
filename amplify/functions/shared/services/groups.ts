@@ -1,13 +1,13 @@
 import type {
-  Dashboard, DashboardMember, GiftStatus, Group, GroupDetail, GroupMemberLite, GroupSummary, GroupState, MatchMode, MemberStatus,
+  ExchangeType, Dashboard, DashboardMember, GiftStatus, Group, GroupDetail, GroupMemberLite, GroupSummary, GroupState, MatchMode, MemberStatus,
 } from '../../../../src/domain/types';
 import { conflict, ConditionFailedError, forbidden, invalid, notFound } from '../errors';
 import { groupPk, invitePk, keyOf, PREFIX, SK, userPk } from '../keys';
-import { INVITE_TTL_DAYS, MAX_INVITE_EMAILS, MAX_MEMBERS, MAX_OFF_LIMITS, PRE_DRAW_STATES, RATE } from '../limits';
+import { DEFAULT_STEAL_LIMIT, INVITE_TTL_DAYS, MAX_STEAL_LIMIT, MAX_INVITE_EMAILS, MAX_MEMBERS, MAX_OFF_LIMITS, PRE_DRAW_STATES, RATE } from '../limits';
 import { asItem, isDrawnState, isPreDraw, toGroup, type MemberItem, type MetaItem } from '../model';
 import { cond, type Deps, type Item, type Request, type WriteOp } from '../ports';
 import * as v from '../validate';
-import { bestEffort, consumeRate, queryPrefix, requireMember, requireOrganiser } from './common';
+import { addActivity, bestEffort, consumeRate, queryPrefix, requireMember, requireOrganiser } from './common';
 import { displayNameFor } from './profile';
 import { syncSchedules } from './schedule';
 
@@ -33,6 +33,10 @@ export async function createGroup(deps: Deps, req: Request) {
   const offLimits = o.offLimits === undefined ? [] : v.pairs(o.offLimits, MAX_OFF_LIMITS);
   const matchMode = (o.matchMode === undefined ? 'random' : v.oneOf(o.matchMode, ['random', 'choose'] as const, 'matchMode')) satisfies MatchMode;
 
+  const exchangeType = (o.exchangeType === undefined ? 'secret-santa' : v.oneOf(o.exchangeType, ['secret-santa', 'white-elephant'] as const, 'exchangeType')) satisfies ExchangeType;
+  const revealAfterExchange = o.revealAfterExchange === undefined ? false : v.bool(o.revealAfterExchange, 'revealAfterExchange');
+  const stealLimit = o.stealLimit === undefined ? DEFAULT_STEAL_LIMIT : v.intRange(o.stealLimit, 'stealLimit', 1, MAX_STEAL_LIMIT);
+
   const displayName = await displayNameFor(deps, req);
   const id = deps.newId();
   const now = deps.now().toISOString();
@@ -43,6 +47,7 @@ export async function createGroup(deps: Deps, req: Request) {
     const meta: MetaItem = {
       PK: groupPk(id), SK: SK.meta, id, name, budgetMin, budgetMax, currency, wishlistDeadline, drawDate,
       state: 'DRAFT', organiserId: req.userId, allowReciprocal, occasion, inviteCode, version: 1, createdAt: now, matchMode,
+      exchangeType, revealAfterExchange, ...(exchangeType === 'white-elephant' ? { stealLimit } : {}),
     };
     const member: MemberItem = {
       PK: groupPk(id), SK: SK.member(req.userId), GSI1PK: userPk(req.userId), GSI1SK: groupPk(id),
@@ -116,7 +121,7 @@ export async function getGroup(deps: Deps, req: Request) {
   return { body: detail };
 }
 
-const EDITABLE_PRE = ['name', 'budgetMin', 'budgetMax', 'wishlistDeadline', 'drawDate', 'allowReciprocal', 'notes'] as const;
+const EDITABLE_PRE = ['name', 'budgetMin', 'budgetMax', 'wishlistDeadline', 'drawDate', 'allowReciprocal', 'notes', 'exchangeType', 'revealAfterExchange', 'stealLimit'] as const;
 const EDITABLE_POST = ['wishlistDeadline', 'drawDate', 'notes'] as const;
 
 export async function updateGroup(deps: Deps, req: Request) {
@@ -128,7 +133,7 @@ export async function updateGroup(deps: Deps, req: Request) {
   const allowed = post ? EDITABLE_POST : EDITABLE_PRE;
   if (post) {
     const blocked = EDITABLE_PRE.filter(
-      (k) => !(EDITABLE_POST as readonly string[]).includes(k) && k in body && body[k] !== (meta as Record<string, unknown>)[k],
+      (k) => !(EDITABLE_POST as readonly string[]).includes(k) && k in body && body[k] !== (toGroup(meta, true) as unknown as Record<string, unknown>)[k] && body[k] !== (meta as Record<string, unknown>)[k],
     );
     if (blocked.length) throw conflict('After the draw only the dates and notes can change.');
   }
@@ -141,6 +146,9 @@ export async function updateGroup(deps: Deps, req: Request) {
   if (raw.wishlistDeadline !== undefined) set.wishlistDeadline = v.isoDate(raw.wishlistDeadline, 'wishlistDeadline');
   if (raw.drawDate !== undefined) set.drawDate = v.isoDate(raw.drawDate, 'drawDate');
   if (raw.allowReciprocal !== undefined) set.allowReciprocal = v.bool(raw.allowReciprocal, 'allowReciprocal');
+  if (raw.exchangeType !== undefined) set.exchangeType = v.oneOf(raw.exchangeType, ['secret-santa', 'white-elephant'] as const, 'exchangeType');
+  if (raw.revealAfterExchange !== undefined) set.revealAfterExchange = v.bool(raw.revealAfterExchange, 'revealAfterExchange');
+  if (raw.stealLimit !== undefined) set.stealLimit = v.intRange(raw.stealLimit, 'stealLimit', 1, MAX_STEAL_LIMIT);
   if (raw.notes !== undefined) {
     const n = v.text(raw.notes, 'notes', { max: 500, optional: true });
     if (n) set.notes = n;
@@ -225,8 +233,10 @@ export async function joinByCode(deps: Deps, req: Request) {
   try {
     await deps.store.put(member, cond.itemAbsent());
   } catch (e) {
-    if (!(e instanceof ConditionFailedError)) throw e; // joined twice at the same moment: fine
+    if (e instanceof ConditionFailedError) return { body: { groupId: meta.id } }; // joined twice at the same moment: fine
+    throw e;
   }
+  await addActivity(deps, meta.id, 'joined', `${displayName} joined the group.`, req.userId);
   return { body: { groupId: meta.id } };
 }
 

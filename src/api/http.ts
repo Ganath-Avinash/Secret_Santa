@@ -5,7 +5,7 @@
  * follow the same conventions; see the table in routeFor comments below.
  */
 import type {
-  CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupSummary, GiftView, MembershipInput, MessageItem, Notice,
+  ActivityItem, SantaReveal, TurnOrder, CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupSummary, GiftView, MembershipInput, MessageItem, Notice,
   BudgetBand, FollowedWishlist, GiftGuide, GiftIdeas, PersonalWishlist, SharedWishlistView, UpcomingBirthday, GroupMemberLite, PodSummary, Preferences, Product, Profile, PurchaseInput, ReceivedGiftView, Reveal, UserId, WishItem, WishlistSaveResult, ApiErrorCode,
 } from '../domain/types';
 import { ApiError } from '../domain/types';
@@ -376,5 +376,14 @@ export function createHttpApi(): SantaApi {
     getFollowedWishlist: (listId) => call<SharedWishlistView>('GET', `/me/following/${encodeURIComponent(listId)}`),
     upcomingBirthdays: (withinDays) => call<UpcomingBirthday[]>('GET', '/me/birthdays', { query: { days: withinDays } }),
     getGiftGuides: () => call<GiftGuide[]>('GET', '/guides', { auth: 'optional' }),
+
+    /* ----- phase B ----- */
+    listActivity: (id) => call<ActivityItem[]>('GET', `${g(id)}/activity`),
+    async postAnnouncement(id, text) {
+      await call('POST', `${g(id)}/announcements`, { body: { text } });
+    },
+    setTurnOrder: (id) => call<TurnOrder>('POST', `${g(id)}/turn-order`),
+    getTurnOrder: (id) => call<TurnOrder>('GET', `${g(id)}/turn-order`),
+    getSantaReveal: (id) => call<SantaReveal>('GET', `${g(id)}/santa-reveal`),
   };
 }

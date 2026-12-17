@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useApi } from '../../app/session';
 import { Button, Card, Empty, Field, Loading, Notice, Page } from '../../components';
 import { LIMITS } from '../../domain/types';
+import { wordingFor } from '../gift/occasion';
 import type { GroupDetail, Product, WishItem } from '../../domain/types';
 
 const newId = () => `w-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -179,7 +180,7 @@ export default function Wishlist() {
                       onChange={(e) => update(it.id, { note: e.target.value })} />
                     {over && (
                       <Notice>
-                        {it.title.trim() || `Item ${i + 1}`} costs more than the group maximum of {money(group.budgetMax, cur)}. Your Santa may choose something cheaper.
+                        {it.title.trim() || `Item ${i + 1}`} costs more than the group maximum of {money(group.budgetMax, cur)}. Your {wordingFor(group.occasion).short} may choose something cheaper.
                       </Notice>
                     )}
                   </Card>

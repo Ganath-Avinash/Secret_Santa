@@ -1,5 +1,5 @@
 /** Mock database: shape, localStorage persistence and demo seed. Everything here is server-side state; none of it is ever returned as is. */
-import type { BudgetBand, GiftStatus, GroupId, Group, MessageItem, Notice, UserId, WishItem, WishTheme, WishVisibility } from '../../domain/types';
+import type { ActivityKind, BudgetBand, GiftStatus, GroupId, Group, MessageItem, Notice, UserId, WishItem, WishTheme, WishVisibility } from '../../domain/types';
 import type { Pair } from '../../domain/draw';
 import { seedPods } from './pods';
 
@@ -53,7 +53,14 @@ export interface GroupRec {
   addressesPurgedAt?: string;
   /** Keys of reminder notices already created, so they are generated once. */
   reminded?: string[];
+  /** Phase B: activity feed, oldest first. Never holds assignment info. */
+  activity?: ActivityRec[];
+  /** Members whose first valid wishlist is already in the feed. */
+  wishlistAnnounced?: UserId[];
+  /** White elephant: user ids in turn order, set once. */
+  turnOrder?: UserId[];
 }
+export interface ActivityRec { id: string; at: string; kind: ActivityKind; text: string }
 export interface PodMemberRec { userId: UserId; displayName: string; address: string; demo?: boolean }
 export interface PodRec { id: string; occasion: string; band: BudgetBand; currency: string; members: PodMemberRec[]; groupId?: GroupId }
 export interface ReportRec { id: string; groupId: GroupId; reporter: UserId; reported: UserId; reason: string; createdAt: string }
@@ -127,6 +134,12 @@ export function loadDb(): Db {
       // Databases saved before phase A have no personal lists or follows.
       db.lists ??= [];
       db.follows ??= [];
+      // Databases saved before phase B have no exchange type or activity feed.
+      for (const rec of Object.values(db.groups ?? {})) {
+        rec.group.exchangeType ??= 'secret-santa';
+        rec.group.revealAfterExchange ??= false;
+        rec.activity ??= [];
+      }
       return db;
     } catch {
       /* fall through and reseed */

@@ -3,10 +3,11 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button, Card, Field, Notice, Page } from '../../components';
 import { useApi } from '../../app/session';
-import type { Group, MatchMode, UserId } from '../../domain/types';
+import { OCCASION_PRESETS, occasionPreset } from '../../domain/types';
+import type { ExchangeType, Group, MatchMode, UserId } from '../../domain/types';
 import GroupFields from './GroupFields';
 import {
-  Check, InviteBox, OffLimitsEditor, errorText, inviteLink, useLoad, validateGroup,
+  Check, InviteBox, OffLimitsEditor, errorText, inviteLink, selectClass, useLoad, validateGroup,
 } from './shared';
 import type { GroupFormValues } from './shared';
 
@@ -21,10 +22,12 @@ export default function GroupNew() {
   return (
     <Page title="Create a group" lead="Three short steps. You can change most of this later." narrow>
       <p className="mb-6 text-[15px] text-muted" aria-live="polite">
-        Step {step + 1} of 3: {STEPS[step]}
+        Step {step + 1} of {group?.exchangeType === 'white-elephant' ? 2 : 3}: {STEPS[step]}
       </p>
       {step === 0 && <DetailsStep onDone={(g) => { setGroup(g); setStep(1); }} />}
-      {step === 1 && group && <InvitesStep group={group} onDone={() => setStep(2)} />}
+      {step === 1 && group && (
+        <InvitesStep group={group} onDone={() => (group.exchangeType === 'white-elephant' ? nav(`/groups/${group.id}`) : setStep(2))} />
+      )}
       {step === 2 && group && (
         <OffLimitsStep groupId={group.id} onDone={() => nav(`/groups/${group.id}`)} />
       )}
@@ -43,6 +46,12 @@ function DetailsStep({ onDone }: { onDone: (g: Group) => void }) {
   const [allowReciprocal, setAllowReciprocal] = useState(false);
   const [participates, setParticipates] = useState(true);
   const [matchMode, setMatchMode] = useState<MatchMode>('random');
+  const [exchangeType, setExchangeType] = useState<ExchangeType>('secret-santa');
+  const [occasion, setOccasion] = useState('christmas');
+  const [reveal, setReveal] = useState(false);
+  const [stealLimit, setStealLimit] = useState(3);
+  const preset = occasionPreset(occasion);
+  const elephant = exchangeType === 'white-elephant';
   const [errors, setErrors] = useState<ReturnType<typeof validateGroup>>({});
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
@@ -62,11 +71,15 @@ function DetailsStep({ onDone }: { onDone: (g: Group) => void }) {
         currency: v.currency.trim().toUpperCase(),
         wishlistDeadline: v.wishlistDeadline,
         drawDate: v.drawDate,
-        allowReciprocal,
+        allowReciprocal: elephant ? false : allowReciprocal,
         organiserParticipates: participates,
-        matchMode,
+        occasion,
+        exchangeType,
+        ...(elephant
+          ? { stealLimit }
+          : { matchMode, revealAfterExchange: reveal }),
       });
-      onDone(g);
+      onDone({ ...g, exchangeType: g.exchangeType ?? exchangeType });
     } catch (err) {
       setProblem(errorText(err));
       setBusy(false);
@@ -77,14 +90,14 @@ function DetailsStep({ onDone }: { onDone: (g: Group) => void }) {
     <form onSubmit={submit} noValidate className="space-y-8">
       <GroupFields values={v} errors={errors} onChange={(p) => setV((o) => ({ ...o, ...p }))} />
       <fieldset className="space-y-3">
-        <legend className="text-[17px] font-semibold">How should names be matched?</legend>
+        <legend className="text-[17px] font-semibold">Exchange type</legend>
         {([
-          ['random', 'Random', 'Everyone is matched by chance. Nobody has to pick anything.'],
-          ['choose', 'Choose your Santa', 'Each member can list up to 3 people they would like to give to. The draw follows these wishes where the rules allow. It is a wish, not a promise.'],
+          ['secret-santa', preset.exchange, 'Everyone gets a private match and gives one gift. Nobody learns who drew whom.'],
+          ['white-elephant', 'White elephant', 'In person. Everyone takes a turn. Gifts are opened and can be stolen.'],
         ] as const).map(([val, label, hint]) => (
           <label key={val} className="flex min-h-11 cursor-pointer items-start gap-3">
-            <input type="radio" name="matchMode" value={val} className="mt-1 h-5 w-5 accent-accent"
-              checked={matchMode === val} onChange={() => setMatchMode(val)} />
+            <input type="radio" name="exchangeType" value={val} className="mt-1 h-5 w-5 accent-accent"
+              checked={exchangeType === val} onChange={() => setExchangeType(val)} />
             <span>
               <span className="block text-[15px] font-medium">{label}</span>
               <span className="block text-[14px] text-muted">{hint}</span>
@@ -92,12 +105,53 @@ function DetailsStep({ onDone }: { onDone: (g: Group) => void }) {
           </label>
         ))}
       </fieldset>
+      <div className="space-y-1.5">
+        <label htmlFor="occasion" className="block text-[15px] font-medium">Occasion</label>
+        <select id="occasion" className={`${selectClass} min-h-11 sm:w-auto`} value={occasion}
+          onChange={(e) => setOccasion(e.target.value)}>
+          {OCCASION_PRESETS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+        </select>
+      </div>
+      {elephant ? (
+        <div className="space-y-1.5">
+          <label htmlFor="steal-limit" className="block text-[15px] font-medium">Steal limit</label>
+          <select id="steal-limit" className={`${selectClass} min-h-11 sm:w-auto`} value={stealLimit}
+            onChange={(e) => setStealLimit(Number(e.target.value))} aria-describedby="steal-limit-hint">
+            {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <p id="steal-limit-hint" className="text-[14px] text-muted">How many times one gift can be stolen. After that it is locked.</p>
+        </div>
+      ) : (
+        <fieldset className="space-y-3">
+          <legend className="text-[17px] font-semibold">How should names be matched?</legend>
+          {([
+            ['random', 'Random', 'Everyone is matched by chance. Nobody has to pick anything.'],
+            ['choose', `Choose your ${preset.giver}`, 'Each member can list up to 3 people they would like to give to. The draw follows these wishes where the rules allow. It is a wish, not a promise.'],
+          ] as const).map(([val, label, hint]) => (
+            <label key={val} className="flex min-h-11 cursor-pointer items-start gap-3">
+              <input type="radio" name="matchMode" value={val} className="mt-1 h-5 w-5 accent-accent"
+                checked={matchMode === val} onChange={() => setMatchMode(val)} />
+              <span>
+                <span className="block text-[15px] font-medium">{label}</span>
+                <span className="block text-[14px] text-muted">{hint}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <div className="space-y-4">
-        <Check label="Allow two people to draw each other"
-          hint="Off by default. Leave it off so nobody gets a swap that goes both ways."
-          checked={allowReciprocal} onChange={setAllowReciprocal} />
+        {!elephant && (
+          <Check label="Allow two people to draw each other"
+            hint="Off by default. Leave it off so nobody gets a swap that goes both ways."
+            checked={allowReciprocal} onChange={setAllowReciprocal} />
+        )}
+        {!elephant && (
+          <Check label={`Let people see who their ${preset.giver} was after the exchange`}
+            hint="Off by default. Once gifts are delivered, each member can choose to look up who gave to them. Nothing is shown before then."
+            checked={reveal} onChange={setReveal} />
+        )}
         <Check label="I am taking part too"
-          hint="You will draw a name like everyone else. You still never see who drew whom."
+          hint={elephant ? 'You will get a turn like everyone else.' : 'You will draw a name like everyone else. You still never see who drew whom.'}
           checked={participates} onChange={setParticipates} />
       </div>
       <div aria-live="polite">{problem && <Notice tone="error">{problem}</Notice>}</div>

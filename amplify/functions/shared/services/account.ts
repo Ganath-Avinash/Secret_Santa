@@ -26,15 +26,17 @@ async function scrubMember(deps: Deps, groupId: string, userId: string): Promise
 
 /** Everything else a member left in one group that is theirs alone. */
 async function purgeOwnItems(deps: Deps, groupId: string, userId: string): Promise<void> {
-  const [notices, ublocks, reports] = await Promise.all([
+  const [notices, ublocks, reports, activity] = await Promise.all([
     queryPrefix(deps, groupId, PREFIX.noticeOf(userId), ['SK']),
     queryPrefix(deps, groupId, PREFIX.ublock, ['SK', 'a']),
     queryPrefix(deps, groupId, PREFIX.report, ['SK', 'reporter']),
+    queryPrefix(deps, groupId, PREFIX.activity, ['SK', 'userId']),
   ]);
   const own: Array<{ PK: string; SK: string }> = [
     ...notices,
     ...ublocks.filter((b) => b.a === userId),
     ...reports.filter((r) => r.reporter === userId),
+    ...activity.filter((a) => a.userId === userId),
     keyOf(groupPk(groupId), SK.pref(userId)),
     keyOf(groupPk(groupId), SK.buy(userId)),
     keyOf(groupPk(groupId), SK.proof(userId)),

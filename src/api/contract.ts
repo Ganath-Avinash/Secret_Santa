@@ -1,5 +1,6 @@
 /** FROZEN CONTRACT. Every screen talks to this interface only. Two implementations: mock.ts and http.ts. */
 import type {
+  ActivityItem, ExchangeType, SantaReveal, TurnOrder,
   FollowedWishlist, GiftGuide, PersonalWishlist, SharedWishlistView, UpcomingBirthday, WishTheme, WishVisibility,
   BudgetBand, GiftIdeas, GroupMemberLite, MatchMode, PodJoinInput, PodSummary, Preferences,
   CancelInput, Dashboard, DrawResult, Group, GroupDetail, GroupId, GroupSummary, GiftView, MembershipInput,
@@ -36,6 +37,9 @@ export interface CreateGroupInput {
   organiserParticipates: boolean;
   occasion?: string;
   matchMode?: MatchMode;
+  exchangeType?: ExchangeType;
+  revealAfterExchange?: boolean;
+  stealLimit?: number;
   offLimits?: Array<[UserId, UserId]>;
 }
 
@@ -123,4 +127,14 @@ export interface SantaApi extends AuthApi {
   getFollowedWishlist(listId: string): Promise<SharedWishlistView>;
   upcomingBirthdays(withinDays?: number): Promise<UpcomingBirthday[]>;
   getGiftGuides(): Promise<GiftGuide[]>;
+
+  /* Phase B */
+  listActivity(id: GroupId): Promise<ActivityItem[]>;
+  /** Organiser only. Max 280 characters. */
+  postAnnouncement(id: GroupId, text: string): Promise<void>;
+  /** White elephant: organiser sets a random turn order once. Members need 3 or more. */
+  setTurnOrder(id: GroupId): Promise<TurnOrder>;
+  getTurnOrder(id: GroupId): Promise<TurnOrder>;
+  /** Secret Santa: after the exchange, if the organiser allowed it. */
+  getSantaReveal(id: GroupId): Promise<SantaReveal>;
 }
