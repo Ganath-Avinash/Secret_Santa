@@ -437,7 +437,7 @@ function OrganiserPanel({ g, dash, loading, error, onChanged }: {
           )}
         </div>
         {panel === 'invite' && (
-          <Card><InviteBox code={g.inviteCode} link={inviteLink(g.inviteCode)} /></Card>
+          <Card><InviteBox code={g.inviteCode} link={inviteLink(g.inviteCode)} groupName={g.name} /></Card>
         )}
         {panel === 'edit' && (
           <Card><EditGroup g={g} onSaved={async () => { setPanel(null); await onChanged(); }} /></Card>

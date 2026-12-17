@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useApi } from '../../app/session';
-import { Button, Card, Empty, Loading, Notice, Page } from '../../components';
+import { Button, Card, Empty, Loading, Notice, Page, ShareInvite } from '../../components';
 import type { PersonalWishlist } from '../../domain/types';
 import { Chip, errText, themeLabel } from './shared';
 
@@ -10,6 +10,7 @@ export default function MyLists() {
   const [lists, setLists] = useState<PersonalWishlist[] | null>(null);
   const [error, setError] = useState('');
   const [msg, setMsg] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError('');
@@ -18,8 +19,18 @@ export default function MyLists() {
   }, [api]);
   useEffect(() => { load(); }, [load]);
 
+  const shareUrl = (l: PersonalWishlist) => `${window.location.origin}/s/${l.shareCode}`;
   const share = async (l: PersonalWishlist) => {
-    const link = `${window.location.origin}/s/${l.shareCode}`;
+    const link = shareUrl(l);
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: l.title, text: `Here is my wish list, ${l.title}:`, url: link });
+        return;
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return;
+      }
+    }
+    setOpen(l.id);
     try {
       await navigator.clipboard.writeText(link);
       setMsg(`Link to ${l.title} copied.`);
@@ -61,6 +72,9 @@ export default function MyLists() {
                       <Button variant="secondary" aria-label={`Share ${l.title}`} onClick={() => void share(l)}>Share</Button>
                     )}
                   </div>
+                  {open === l.id && l.visibility === 'link' && (
+                    <ShareInvite title={l.title} text={`Here is my wish list, ${l.title}:`} url={shareUrl(l)} label="Share the list" />
+                  )}
                 </Card>
               </li>
             ))}

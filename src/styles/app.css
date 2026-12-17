@@ -17,7 +17,7 @@
   color-scheme: light;
 }
 
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 7rem; }
 body {
   margin: 0;
   background: rgb(var(--bg));
