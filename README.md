@@ -1,4 +1,6 @@
-# Secret Santa, Sorted
+# Secret Santa, Sorted (first version)
+
+> **This is the first version.** The finished app, with the draw, sign-in and live site, is [The_Secret_Santa](https://github.com/Ganath-Avinash/The_Secret_Santa).
 
 Landing page for Secret Santa, Sorted, an app for private gift draws with quiet dropout repair. The hero is a pixel-art winter scene whose weather changes over time, and the headline collects snow as the weather turns. The story sections below it explain how the draw works, what privacy can and cannot be promised, and which AWS services are involved.
 
